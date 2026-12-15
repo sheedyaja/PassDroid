@@ -234,3 +234,18 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
 - Boot 79 (stable 13 min) also had 57 flips, so the flips alone do not reset the phone. Suspect, not proven: the
   radio power-on from Android (BB10 left Mobile Network OFF) or the BAM-DMUX open during it.
 - Next test: one boot with the radio start and passport-bamdmux skipped (vendor change, card write needs a yes).
+
+### Boot 83: radio off, still resets; BB10 records a software reset
+
+- Test vendor v51 (cksum 2166033058, local only): passport-ril.rc with passport-qmux, passport-bamdmux, passport-radio
+  and rild off. Written to the card with update-vendor-v51.sh (only over v50), read back OK.
+- Boot 83: boot_completed at 116 s, no SMSM/QMUX/BAM line at all, CPU 48-55 C, idle. Card kmsg ends at 337.7 s;
+  BB10 time of reset 12:12:01 GMT. So the radio and the modem data link are not the cause.
+- BB10 `slog2info` (reset_cause, read only): "reset cause is SW_INITIATED", "Reset Cause = 0x00000505 sw requested",
+  "Reason = hard reset following soft reset", watchdog_bark 0, watchdog_flag 0, gcc_reset_status 0,
+  PMIC reset reason 0x98110000 / 0x02000000, trustzone reset type 0. Not a PMIC or KPSS watchdog bite.
+- Android init did not ask for it: a reboot from init leaves "mb-end: android reboot,..." on the card (boot 79 has
+  it), and boot 83 has none. The cmdline has panic=0, so a kernel panic would hang, not reset.
+- Left: a reset requested below Android: the kernel restart path (PS_HOLD / qcom SCM), or TrustZone itself.
+  Next: log every restart path in the kernel (a restart-handler and reboot-notifier that writes to the card log
+  first) and decode the PMIC reason bytes against PM8941 PON registers.
