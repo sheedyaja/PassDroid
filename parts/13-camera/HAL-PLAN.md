@@ -420,3 +420,17 @@ Prepared (not run; camera tests only with the user present):
   vs 19.2 MHz MCLK, a rail outside this list that BB10 MMPM turns on, or an MCU that needs a start step from BB10.
 - Next: in BB10 (read only, USB ssh), find the MMPM camera rail config and the library that exports
   peacock_ois_FW_update.
+
+## Autofocus step 6: BB10 rear camera rails (2026-12-15, BB10 read only)
+
+- BB10's MMPM (`libmmpm2_asic_8974.so`) powers the camera through the PMIC NPA client `/pmic/client/camera_back`.
+  Its rail list is in the board config `dalconfig-windermere.so` (local copy only, not in git):
+  `pm_pam_camera_back_rails_info` = 2 rails, `pm_pam_camera_back_a_ldo3` and `pm_pam_camera_back_a_vs3`.
+- RPM requests in the "on" state: L3 swen=1, 1 050 000 uV, 200 mA (head-room 200); LVS3 swen=1, 1.8 V, 250 mA.
+  This is the same as our rear.dts (cam_vdig L3 1.05 V, cam_vio LVS3). The other camera supplies come from
+  GPIO 26/27 (board LDO enables), which we also drive.
+- So the rails are not why 0x24 is silent. Causes left: MCLK (BB10 16 MHz, ours 19.2 MHz), a start step from
+  BB10's camera service, or an OIS/AF part that is not at 0x24 on this module. `peacock` (the nghoang OIS name)
+  does not occur anywhere in BB10.
+- Next: decode the OIS/AF calls in BB10's `libCameraPlatform_asic_AF.so` (local copy) for the address and the
+  first access; then a test with MCLK as close to 16 MHz as the RCG allows.
