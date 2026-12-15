@@ -434,3 +434,24 @@ Prepared (not run; camera tests only with the user present):
   does not occur anywhere in BB10.
 - Next: decode the OIS/AF calls in BB10's `libCameraPlatform_asic_AF.so` (local copy) for the address and the
   first access; then a test with MCLK as close to 16 MHz as the RCG allows.
+
+## Autofocus step 7: BB10 drives 0x24 the same way; the CCI bus hangs, it is not a NACK (2026-12-15)
+
+- BB10 `libSony_IMX135_13M_Bayer_302.so` (local copy only): the focus/OIS chip is 8-bit 0x48 (7-bit 0x24) on every
+  module. After the full sensor set-up (`SonyIMX135_InitializeRegisters`) BB10 writes 0x48: 0x0061=2, 0x02d0=0,
+  0x0060=1; focus position = 16-bit write to 0x0062 (`AF_Move_Focus_DAC`). On module supplier 0 (OIS module) it also
+  writes an OIS mode first (0x0002=0x11 on revision >= 7). BB10 never reads 0x48. Two module makers exist (LGIT, SEMCO).
+- Our "no answer" is not a NACK: `i2c-qcom-cci` reports a NACK as -ENXIO, but we got "master 1 queue 0 timeout"
+  (-ETIMEDOUT) and the sensor read after it timed out too. Something holds the bus, most likely the OIS MCU
+  stretching SCL.
+- Mainline CCI v1.5 (msm8974) runs with `scl_stretch_en = 0`. BlackBerry's msm8974 camera tree (BBAndroids,
+  msm8974-common.dtsi) sets `qcom,hw-scl-stretch-en = <1>` and fast-mode timings on master0 and master1. BB10 also
+  runs CCI at 400 kHz; our camdt uses 100 kHz.
+- Built: `kernel/0001-i2c-qcom-cci-stretch-param.patch`, a `stretch` module parameter (default 0, no change).
+- Test, boot 77: the camera stack was reloaded with stretch=1 and af_probe=1 right after boot completed. The phone
+  reset to BB10 about one minute later. The card log stops at 123 s (before the test), so the cause is not proven;
+  the timing points at the test (CCI module reload while CAMSS is bound, or the probe).
+- Boot 78 then failed before Android init (no card entry; hand-off seen). The USB cable was faulty at the same time
+  (the Mac did not see the phone until the cable was changed). Cause not known.
+- Next: retest with the live kernel log over Wi-Fi kept on, and load `i2c-qcom-cci stretch=1` at boot instead of
+  reloading it (no rmmod of the CCI driver while CAMSS holds it).

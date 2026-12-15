@@ -1,0 +1,22 @@
+--- a/drivers/i2c/busses/i2c-qcom-cci.c	2026-12-10 07:46:12.000000000 +0000
++++ b/drivers/i2c/busses/i2c-qcom-cci.c
+@@ -68,6 +68,10 @@
+ #define CCI_IRQ_STATUS_0_I2C_M1_ERROR		0x60ee6000
+ 
+ #define CCI_TIMEOUT	(msecs_to_jiffies(100))
++
++static bool stretch;
++module_param(stretch, bool, 0444);
++MODULE_PARM_DESC(stretch, "Allow SCL clock stretching on all masters (BlackBerry msm8974 camera setting)");
+ #define NUM_MASTERS	2
+ #define NUM_QUEUES	2
+ 
+@@ -263,7 +267,7 @@
+ 		val = hw->tbuf;
+ 		writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_2(i));
+ 
+-		val = hw->scl_stretch_en << 8 | hw->trdhld << 4 | hw->tsp;
++		val = (hw->scl_stretch_en || stretch) << 8 | hw->trdhld << 4 | hw->tsp;
+ 		writel(val, cci->base + CCI_I2C_Mm_MISC_CTL(i));
+ 	}
+ }
