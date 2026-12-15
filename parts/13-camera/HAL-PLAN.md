@@ -455,3 +455,24 @@ Prepared (not run; camera tests only with the user present):
   (the Mac did not see the phone until the cable was changed). Cause not known.
 - Next: retest with the live kernel log over Wi-Fi kept on, and load `i2c-qcom-cci stretch=1` at boot instead of
   reloading it (no rmmod of the CCI driver while CAMSS holds it).
+
+## Autofocus step 8: the AF/OIS chip answers with SCL clock stretching (2026-12-15, boot 79)
+
+Done in small steps with the live kernel log on; the phone stayed up through all of them:
+1. Camera services stopped, imx135 unbound and unloaded.
+2. `rmmod i2c_qcom_cci` (refcount 0): adapters i2c-3/i2c-4 went away.
+3. `insmod i2c-qcom-cci.ko stretch=1` (patch `kernel/0001-i2c-qcom-cci-stretch-param.patch`): adapters back.
+4. Normal imx135.ko: "IMX135 found". Stretching does not disturb the sensor.
+5. imx135.ko with af_probe=1 (read only):
+   - at 3 ms after XCLR high: CCI timeout (the MCU is still starting), but the bus recovers now;
+   - **at 100 ms: 0x24 answers, state 0x01 (idle), firmware 4846**; then "IMX135 found".
+6. Normal imx135.ko again, camera provider running.
+
+So the chip was never absent: mainline CCI had clock stretching off (BlackBerry turns it on), and the MCU needs
+more than 3 ms after power-up. The boot 77 reset is still not explained; this time the same reload worked.
+
+Next:
+- Load `i2c-qcom-cci stretch=1` by default (vendor rc), and wait about 100 ms (or poll 0x0001) before the first
+  0x24 access.
+- Focus control: V4L2_CID_FOCUS_ABSOLUTE in imx135.c, writing 0x48 0x0062 (16-bit, big-endian DAC 0-1023) after
+  BB10's start writes 0x0061=2, 0x02d0=0, 0x0060=1. These are writes to the OIS MCU: they need the user's yes.
