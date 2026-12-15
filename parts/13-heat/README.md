@@ -210,3 +210,14 @@ Boots right after a watchdog reset (78, 80) do not reach the UI; a battery-out p
 timeouts and the GPU lockup make the bus-vote patch (gpu-pm/04, icc votes to the RPM on every GPU clock step) the
 first suspect. Silent resets also happened before it (boots 48-54), so this is not proven. Next: zImage.pre-bw
 (kept on BB10) for three boots with normal use and the camera preview.
+
+### Boot 82: previous kernel (zImage.pre-bw) also resets
+
+- BB10 kernel file swapped: zImage = pre-bw (cksum 425406693), bus-vote kernel kept as zImage.bw; same dtb and initrd.
+- Boot 82 (launched after the boot 81 reset, no battery-out): the card log stops at 52 s (surfaceflinger start).
+  Boot 81 (bus-vote kernel) stopped at 103 s. Both logs end with normal init lines: no oops, no GPU or RPM error,
+  no thermal event; case estimate 41 C at 64 s in boot 81. BB10 came back by itself both times (watchdog reset).
+- So the bus-vote patch is not the cause of the silent resets. Boot 79's GPU lockup + RPM timeouts are a
+  separate event (camera use). Open suspects for the silent resets: a watchdog not kicked in time around the
+  hand-off (handoff kicks the TZ watchdog every 240 s), and leftover hardware state after a reset (boots 78/80
+  never reached the UI; boot 81 after a battery-out ran 103 s).
