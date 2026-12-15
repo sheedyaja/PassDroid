@@ -221,3 +221,16 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
   separate event (camera use). Open suspects for the silent resets: a watchdog not kicked in time around the
   hand-off (handoff kicks the TZ watchdog every 240 s), and leftover hardware state after a reset (boots 78/80
   never reached the UI; boot 81 after a battery-out ran 103 s).
+
+### Silent resets: watchdog feeds look healthy; the radio start is next to both resets
+
+- Kernel files on BB10 back to the bus-vote kernel (zImage = zImage.bw, cksum 2405524227).
+- passport-handoff (upstream driver): PMIC pets from 0.3 s once a second, TZ kick from 1 s every 240 s, no
+  "TZ kick refused" line; init-wrapper deadman 180 s (+ about 100 s PMIC timeout). None of them fits a reset at
+  52 s. The card kmsg copy is synchronous (init-wrapper, kx.klog=1), so its end is the reset time within ~1 s.
+- Card boot 81 (my boot 82): passport-qmux + passport-bamdmux insmod at 50.1-50.2 s (passport-ril.rc, post-fs-data,
+  which also starts passport-radio online), modem SMSM A2 power-control bit 0x1000 flips 13 times in 50-51 s with no
+  apps ack, last line 52.2 s. Card boot 80 (my boot 81): radio start at ~49 s, 201 flips in 49-61 s, reset at 103 s.
+- Boot 79 (stable 13 min) also had 57 flips, so the flips alone do not reset the phone. Suspect, not proven: the
+  radio power-on from Android (BB10 left Mobile Network OFF) or the BAM-DMUX open during it.
+- Next test: one boot with the radio start and passport-bamdmux skipped (vendor change, card write needs a yes).
