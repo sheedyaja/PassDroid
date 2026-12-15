@@ -249,3 +249,4 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
 - Left: a reset requested below Android: the kernel restart path (PS_HOLD / qcom SCM), or TrustZone itself.
   Next: log every restart path in the kernel (a restart-handler and reboot-notifier that writes to the card log
   first) and decode the PMIC reason bytes against PM8941 PON registers.
+- Vendor v50 written back to the card after boot 83 (restore over v51 only, read back OK): radio, calls and data on again.
