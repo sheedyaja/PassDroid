@@ -194,3 +194,19 @@ base 520 / Wi-Fi off 554 / base 690 (Wi-Fi reconnecting) / screen off 576 / base
   same burst kept the cores at 600 MHz for many minutes (boot 75).
 - Open: the cooling map jumps straight to its last state; a smaller upper limit (for example state 6) or a
   delay of Play services work after boot may avoid the 600 MHz minute.
+
+## Stability after the GPU bus-vote kernel (2026-12-15, boots 77-81)
+
+| Boot | Result |
+|---|---|
+| 75, 76 | OK (short runs) |
+| 77 | reset to BB10 about 4 min after start (camera module reload test running) |
+| 78 | launched after the boot 77 reset: no Android init on the card log, phone stuck |
+| 79 | ran; with the camera open, GPU lockup ("hangcheck detected gpu lockup") then RPM interconnect votes time out (`qcom_icc_rpm_smd_send ... -110`); phone hung, watchdog to BB10 |
+| 80 | launched after the boot 79 hang: init at 32 s, then black screen, no Wi-Fi |
+| 81 | after a battery-out power cycle: booted, then reset at about 100 s, before any camera use |
+
+Boots right after a watchdog reset (78, 80) do not reach the UI; a battery-out power cycle clears that. The RPM
+timeouts and the GPU lockup make the bus-vote patch (gpu-pm/04, icc votes to the RPM on every GPU clock step) the
+first suspect. Silent resets also happened before it (boots 48-54), so this is not proven. Next: zImage.pre-bw
+(kept on BB10) for three boots with normal use and the camera preview.
