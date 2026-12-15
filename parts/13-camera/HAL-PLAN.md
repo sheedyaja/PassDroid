@@ -407,3 +407,16 @@ Prepared (not run; camera tests only with the user present):
 - Test: unbind 4-0010, rmmod, insmod with allow_power=1 allow_af=1 af_probe=1, read dmesg.
 - Next in BB10 (read only, USB ssh): find the library that exports peacock_ois_FW_update and any MMPM config file
   for the camera rails.
+
+## Autofocus step 5: read-only OIS probe at power-up (2026-12-15, boot 76)
+
+- imx135.ko with `af_probe=1` (sha256 3ca14d49...), loaded with allow_power=1 allow_af=1 after camera services stop,
+  unbind 4-0010 and rmmod. Power-up as BB10: GPIO 26 and 27 high, L3 1.05 V and LVS3 on, MCLK, XCLR (GPIO 23).
+- Result: 0x24 does not answer at 3 ms or at 100 ms after power-up (CCI "master 1 queue 0 timeout", -110).
+  The sensor read that followed (0x10 reg 0x0016) also timed out, so a NAK at 0x24 leaves CCI master 1 stuck
+  until the next power cycle. af_probe must run after the sensor ID check, or reset the CCI master after a NAK.
+- Restored: the vendor imx135.ko reloaded, "IMX135 found", camera provider running.
+- Our power-up now matches nghoang's (GPIO 15 MCLK, 23, 27, L3, LVS3) plus GPIO 26. Left as causes: the 16 MHz
+  vs 19.2 MHz MCLK, a rail outside this list that BB10 MMPM turns on, or an MCU that needs a start step from BB10.
+- Next: in BB10 (read only, USB ssh), find the MMPM camera rail config and the library that exports
+  peacock_ois_FW_update.
