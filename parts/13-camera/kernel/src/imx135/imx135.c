@@ -46,6 +46,12 @@ MODULE_PARM_DESC(af_probe,
 		 "(FW version), at the BB10 time (3 ms after reset) and once more at 100 ms. No writes. Default 0");
 MODULE_PARM_DESC(allow_af,
 		 "Also drive GPIO 26 (AF/OIS supply enable) in BB10 order: high before GPIO 27, low after. Needs the user's yes. Default 0");
+static bool af_ctl;
+module_param(af_ctl, bool, 0444);
+MODULE_PARM_DESC(af_ctl,
+		 "Focus control (needs allow_af=1 and the user's yes): after power-on wait for the AF/OIS MCU, send BB10's "
+		 "start writes (0x0061=2, 0x02d0=0, 0x0060=1) and drive the lens with V4L2_CID_FOCUS_ABSOLUTE "
+		 "(0x0062, 0-1023). Writes only these registers. Default 0");
 MODULE_PARM_DESC(allow_power,
 		 "Power the sensor (drives GPIO 23 and 27, L3, LVS3, MCLK0). Needs the user's yes. Default 0");
 
@@ -200,7 +206,8 @@ struct imx135 {
 	struct pinctrl_state *pins_on, *pins_off;
 
 	struct v4l2_ctrl_handler ctrls;
-	struct v4l2_ctrl *vblank, *hblank, *exposure;
+	struct v4l2_ctrl *vblank, *hblank, *exposure, *focus;
+	bool af_ready;		/* the AF/OIS MCU answered and got the start writes in this power cycle */
 };
 
 static inline struct imx135 *to_imx135(struct v4l2_subdev *sd)
@@ -244,6 +251,8 @@ static void imx135_ois_check(struct device *dev, const char *when)
 	dev_info(dev, "OIS 0x%02x %s: state 0x%02x, FW %u (%d)\n", IMX135_OIS_ADDR, when, st,
 		 fw[0] | fw[1] << 8 | fw[2] << 16 | (u32)fw[3] << 24, ret);
 }
+
+static void imx135_af_start(struct imx135 *imx);
 
 static int imx135_power_on(struct device *dev)
 {
@@ -294,6 +303,8 @@ static int imx135_power_on(struct device *dev)
 	}
 	/* oslo waits 5 ms after reset; 10 ms for margin */
 	usleep_range(10000, 11000);
+	if (af_ctl && imx->af_gpio)
+		imx135_af_start(imx);
 	return 0;
 
 err_pins:
@@ -313,6 +324,7 @@ static int imx135_power_off(struct device *dev)
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct imx135 *imx = to_imx135(sd);
 
+	imx->af_ready = false;
 	gpiod_set_value_cansleep(imx->reset_gpio, 1);
 	usleep_range(1000, 1500);
 	clk_disable_unprepare(imx->inck);
@@ -326,6 +338,88 @@ static int imx135_power_off(struct device *dev)
 }
 
 /* --------------------------------------------------------------- controls */
+
+/* Test hook: set the focus control from the shell (no v4l2-ctl on the phone). One sensor only. */
+static struct imx135 *imx135_af_dev;
+static int imx135_af_pos_set(const char *val, const struct kernel_param *kp)
+{
+	int pos, ret = kstrtoint(val, 0, &pos);
+
+	if (ret)
+		return ret;
+	if (!imx135_af_dev || !imx135_af_dev->focus)
+		return -ENODEV;
+	return v4l2_ctrl_s_ctrl(imx135_af_dev->focus, clamp(pos, 0, 1023));
+}
+static int imx135_af_pos_get(char *buf, const struct kernel_param *kp)
+{
+	if (!imx135_af_dev || !imx135_af_dev->focus)
+		return sysfs_emit(buf, "-1\n");
+	return sysfs_emit(buf, "%d %s\n", v4l2_ctrl_g_ctrl(imx135_af_dev->focus),
+			  imx135_af_dev->af_ready ? "ready" : "off");
+}
+static const struct kernel_param_ops imx135_af_pos_ops = {
+	.set = imx135_af_pos_set,
+	.get = imx135_af_pos_get,
+};
+module_param_cb(af_pos, &imx135_af_pos_ops, NULL, 0644);
+MODULE_PARM_DESC(af_pos, "Test hook (af_ctl=1): lens position 0-1023 through V4L2_CID_FOCUS_ABSOLUTE; read: value and state");
+
+/* Write to the AF/OIS MCU: 16-bit register address, then data. Used only with af_ctl=1. */
+static int imx135_ois_write(struct i2c_adapter *adap, u16 reg, const u8 *data, u16 len)
+{
+	u8 b[4] = { reg >> 8, reg & 0xff };
+	struct i2c_msg m = { .addr = IMX135_OIS_ADDR, .flags = 0, .len = 2 + len, .buf = b };
+	int ret;
+
+	if (len > 2)
+		return -EINVAL;
+	memcpy(b + 2, data, len);
+	ret = i2c_transfer(adap, &m, 1);
+	return ret == 1 ? 0 : (ret < 0 ? ret : -EIO);
+}
+
+static int imx135_af_set(struct imx135 *imx, u32 dac)
+{
+	struct i2c_client *client = v4l2_get_subdevdata(&imx->sd);
+	u8 d[2] = { dac >> 8, dac & 0xff };	/* BB10 AF_Move_Focus_DAC: big-endian 16-bit */
+
+	return imx135_ois_write(client->adapter, 0x0062, d, 2);
+}
+
+/* BB10 SonyIMX135_InitializeRegisters, the part for 0x48 (8-bit): 0x0061=2, 0x02d0=0, 0x0060=1. */
+static void imx135_af_start(struct imx135 *imx)
+{
+	struct i2c_client *client = v4l2_get_subdevdata(&imx->sd);
+	struct device *dev = &client->dev;
+	static const struct { u16 reg; u8 val; } seq[] = { { 0x0061, 2 }, { 0x02d0, 0 }, { 0x0060, 1 } };
+	u8 st = 0;
+	int i, ret = -ETIMEDOUT;
+
+	imx->af_ready = false;
+	/* the MCU is busy for a few ms after XCLR; it answered at 100 ms in tests */
+	for (i = 0; i < 10; i++) {
+		msleep(20);
+		ret = imx135_ois_read(client->adapter, 0x0001, &st, 1);
+		if (!ret && st == 0x01)
+			break;
+	}
+	if (ret || st != 0x01) {
+		dev_warn(dev, "AF: MCU not ready (%d, state 0x%02x), no focus control\n", ret, st);
+		return;
+	}
+	for (i = 0; i < ARRAY_SIZE(seq); i++) {
+		ret = imx135_ois_write(client->adapter, seq[i].reg, &seq[i].val, 1);
+		if (ret) {
+			dev_warn(dev, "AF: start write 0x%04x failed (%d)\n", seq[i].reg, ret);
+			return;
+		}
+	}
+	imx->af_ready = true;
+	if (imx->focus)
+		ret = imx135_af_set(imx, imx->focus->val);
+	dev_dbg(dev, "AF ready after %d ms, lens %d (%d)\n", (i + 1) * 20, imx->focus ? imx->focus->val : -1, ret);
+}
 
 static int imx135_set_ctrl(struct v4l2_ctrl *ctrl)
 {
@@ -364,6 +458,9 @@ static int imx135_set_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_TEST_PATTERN:
 		cci_write(imx->regmap, IMX135_REG_TEST_PATTERN, ctrl->val, &ret);
 		break;
+	case V4L2_CID_FOCUS_ABSOLUTE:
+		ret = imx->af_ready ? imx135_af_set(imx, ctrl->val) : 0;
+		break;
 	default:
 		ret = -EINVAL;
 		break;
@@ -385,7 +482,7 @@ static int imx135_init_controls(struct imx135 *imx)
 	struct v4l2_ctrl *ctrl;
 	int ret;
 
-	v4l2_ctrl_handler_init(hdl, 10);
+	v4l2_ctrl_handler_init(hdl, 11);
 
 	ctrl = v4l2_ctrl_new_int_menu(hdl, &imx135_ctrl_ops, V4L2_CID_LINK_FREQ,
 				      ARRAY_SIZE(imx135_link_freqs) - 1, 0, imx135_link_freqs);
@@ -412,6 +509,10 @@ static int imx135_init_controls(struct imx135 *imx)
 	v4l2_ctrl_new_std_menu_items(hdl, &imx135_ctrl_ops, V4L2_CID_TEST_PATTERN,
 				     ARRAY_SIZE(imx135_test_pattern_menu) - 1, 0, 0,
 				     imx135_test_pattern_menu);
+
+	if (af_ctl && imx->af_gpio)
+		imx->focus = v4l2_ctrl_new_std(hdl, &imx135_ctrl_ops, V4L2_CID_FOCUS_ABSOLUTE,
+					       0, 1023, 1, 300);
 
 	ret = v4l2_fwnode_device_parse(imx->sd.dev, &props);
 	if (!ret)
@@ -742,6 +843,8 @@ static int imx135_probe(struct i2c_client *client)
 		goto err_ctrls;
 
 	imx->sd.state_lock = imx->ctrls.lock;
+	if (imx->focus)
+		imx135_af_dev = imx;
 	ret = v4l2_subdev_init_finalize(&imx->sd);
 	if (ret)
 		goto err_entity;
@@ -776,6 +879,8 @@ static void imx135_remove(struct i2c_client *client)
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct imx135 *imx = to_imx135(sd);
 
+	if (imx135_af_dev == imx)
+		imx135_af_dev = NULL;
 	v4l2_async_unregister_subdev(sd);
 	v4l2_subdev_cleanup(sd);
 	media_entity_cleanup(&sd->entity);

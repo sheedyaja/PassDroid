@@ -488,3 +488,19 @@ Next:
   driver and may collide with the HAL's own sensor writes on the same CCI master; that may also explain the stall.
 - Next: focus through the driver (V4L2_CID_FOCUS_ABSOLUTE in imx135.c, same mutex as the sensor writes, start writes
   after power-on + 100 ms), then a sweep with frames from the HAL, and the user watching the preview.
+
+## Autofocus step 10: focus control in imx135.c; GPU lockup and RPM timeouts in the test (2026-12-15, boot 79)
+
+- `kernel/src/imx135/imx135.c`: new `af_ctl` (0444, default 0, needs allow_af). After power-on it polls the MCU
+  (0x0001 == 0x01, 20 ms steps, up to 200 ms), sends BB10's start writes and the current lens position.
+  V4L2_CID_FOCUS_ABSOLUTE 0-1023 (default 300) writes 0x0062 big-endian under the control lock, only while powered.
+  Test hook `af_pos` (0644) sets the control from the shell. Built clean (W=1), sha256 1c3c56d8...
+- On the phone (CCI stretch=1): the camera opened, `af_pos` read "300 ready" (MCU ready, start writes OK).
+- First move (300 -> 0): the preview froze (user). Kernel: "hangcheck detected gpu lockup rb 0" from 768 s, every
+  second, no recovery; from 786 s "qcom_icc_rpm_smd_send ... error -110" every 5 s (the RPM no longer answers
+  interconnect votes). Camera app: fatal error dialog. The phone was restarted to BB10 on purpose.
+- Two suspects, not separated yet: (a) the lens move (current step of the VCM from 300 to 0 at once), (b) the GPU
+  bus-vote kernel (gpu-pm/04, new since boot 75), whose icc votes go to the same RPM; camera + GPU load together
+  was not tested on it before. The direct-write sweep earlier in boot 79 stalled the preview with no GPU lockup.
+- Next: (1) camera preview for 2 min on this kernel with no lens moves; (2) if clean, lens moves in small steps
+  (300 -> 320 -> 340) with the user watching; (3) if (1) locks up, the same on zImage.pre-bw.
