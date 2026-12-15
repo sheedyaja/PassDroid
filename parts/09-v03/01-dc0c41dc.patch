@@ -1,0 +1,168 @@
+From dc0c41dc7abc852a7b46916fdc630e8dbfbcb586 Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:38 -0800
+Subject: [PATCH] clk: qcom: rcg2 restores the previous config when an update
+ fails; mmcc-msm8974: apps-side GFX3D clock (200/320/450 MHz), MMPLL2 kept on
+
+---
+ drivers/clk/qcom/clk-rcg2.c     | 33 ++++++++++++++-
+ drivers/clk/qcom/mmcc-msm8974.c | 71 ++++++++++++++++++++++++++++++++-
+ 2 files changed, 101 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/qcom/clk-rcg2.c b/drivers/clk/qcom/clk-rcg2.c
+index c44c51d86..7ecf02006 100644
+--- a/drivers/clk/qcom/clk-rcg2.c
++++ b/drivers/clk/qcom/clk-rcg2.c
+@@ -579,22 +579,51 @@ static int __clk_rcg2_configure(struct clk_rcg2 *rcg, const struct freq_tbl *f,
+ 
+ static int clk_rcg2_configure(struct clk_rcg2 *rcg, const struct freq_tbl *f)
+ {
+-	u32 cfg;
++	u32 cfg, old_cfg, old_m = 0, old_n = 0, old_d = 0;
+ 	int ret;
+ 
+ 	ret = regmap_read(rcg->clkr.regmap, RCG_CFG_OFFSET(rcg), &cfg);
+ 	if (ret)
+ 		return ret;
++	old_cfg = cfg;
+ 
+ 	ret = __clk_rcg2_configure(rcg, f, &cfg);
+ 	if (ret)
+ 		return ret;
+ 
++	if (rcg->mnd_width && f->n) {
++		regmap_read(rcg->clkr.regmap, RCG_M_OFFSET(rcg), &old_m);
++		regmap_read(rcg->clkr.regmap, RCG_N_OFFSET(rcg), &old_n);
++		regmap_read(rcg->clkr.regmap, RCG_D_OFFSET(rcg), &old_d);
++	}
++
+ 	ret = regmap_write(rcg->clkr.regmap, RCG_CFG_OFFSET(rcg), cfg);
+ 	if (ret)
+ 		return ret;
+ 
+-	return update_config(rcg);
++	ret = update_config(rcg);
++	if (ret) {
++		/*
++		 * The update never latched, so restore the previous
++		 * configuration: otherwise the shadow registers still hold
++		 * the new configuration and it will latch on a later
++		 * root-enable edge even though the request failed.
++		 */
++		regmap_write(rcg->clkr.regmap, RCG_CFG_OFFSET(rcg), old_cfg);
++
++		if (rcg->mnd_width && f->n) {
++			u32 mask = BIT(rcg->mnd_width) - 1;
++
++			regmap_update_bits(rcg->clkr.regmap,
++					   RCG_M_OFFSET(rcg), mask, old_m);
++			regmap_update_bits(rcg->clkr.regmap,
++					   RCG_N_OFFSET(rcg), mask, old_n);
++			regmap_update_bits(rcg->clkr.regmap,
++					   RCG_D_OFFSET(rcg), mask, old_d);
++		}
++	}
++
++	return ret;
+ }
+ 
+ static int clk_rcg2_configure_gp(struct clk_rcg2 *rcg, const struct freq_tbl *f)
+diff --git a/drivers/clk/qcom/mmcc-msm8974.c b/drivers/clk/qcom/mmcc-msm8974.c
+index 07ca6a107..ba24e74a9 100644
+--- a/drivers/clk/qcom/mmcc-msm8974.c
++++ b/drivers/clk/qcom/mmcc-msm8974.c
+@@ -116,6 +116,13 @@ static struct clk_pll mmpll2 = {
+ 		},
+                 .num_parents = 1,
+                 .ops = &clk_pll_ops,
++		/*
++		 * On msm8974 the RPM owns MMPLL2 (the vendor kernel never
++		 * touches it: gfx3d is an RPM clock there). It feeds the
++		 * 450 MHz GFX3D level; Linux must not switch it off under
++		 * the RPM.
++		 */
++		.flags = CLK_IS_CRITICAL,
+         },
+ };
+ 
+@@ -2210,6 +2217,67 @@ static struct clk_branch ocmemnoc_clk = {
+ 	},
+ };
+ 
++/*
++ * Passport: the GPU core clock is an apps-side RCG. The RPM gfx3d request
++ * (rpmcc gfx3d_clk_src) is acknowledged but never moves GFX3D_CMD_RCGR, so
++ * devfreq could not change the clock. These are the three levels BlackBerry 10
++ * runs on this phone: 200 and 320 MHz from MMPLL0 (800 MHz, always on for the
++ * display), 450 MHz from MMPLL2 (900 MHz, as BB10 programs it). Only dividers
++ * change: no PLL is reprogrammed and nothing is faster than the 450 MHz the
++ * GPU already runs at, so the GX voltage need not rise.
++ */
++static const struct parent_map mmcc_xo_mmpll0_2_map[] = {
++	{ P_XO, 0 },
++	{ P_MMPLL0, 1 },
++	{ P_MMPLL2, 3 }
++};
++
++static const struct clk_parent_data mmcc_xo_mmpll0_2[] = {
++	{ .fw_name = "xo", .name = "xo_board" },
++	{ .hw = &mmpll0_vote.hw },
++	{ .hw = &mmpll2.clkr.hw },
++};
++
++static const struct freq_tbl ftbl_mmss_gfx3d_clk[] = {
++	F(200000000, P_MMPLL0, 4, 0, 0),
++	F(320000000, P_MMPLL0, 2.5, 0, 0),
++	F(450000000, P_MMPLL2, 2, 0, 0),
++	{ }
++};
++
++static struct clk_rcg2 mmss_gfx3d_clk_src = {
++	.cmd_rcgr = 0x4000,
++	.hid_width = 5,
++	.parent_map = mmcc_xo_mmpll0_2_map,
++	.freq_tbl = ftbl_mmss_gfx3d_clk,
++	.clkr.hw.init = &(struct clk_init_data){
++		.name = "mmss_gfx3d_clk_src",
++		.parent_data = mmcc_xo_mmpll0_2,
++		.num_parents = ARRAY_SIZE(mmcc_xo_mmpll0_2),
++		.ops = &clk_rcg2_ops,
++		/* the RCG only applies a new config while its source runs */
++		.flags = CLK_OPS_PARENT_ENABLE,
++	},
++};
++
++/* msm8974 gate for the apps-side GFX3D RCG; msm8226 keeps the RPM clock */
++static struct clk_branch oxili_gfx3d_apps_clk = {
++	.halt_reg = 0x4028,
++	.clkr = {
++		.enable_reg = 0x4028,
++		.enable_mask = BIT(0),
++		.hw.init = &(struct clk_init_data){
++			.name = "oxili_gfx3d_clk",
++			.parent_hws = (const struct clk_hw*[]){
++				&mmss_gfx3d_clk_src.clkr.hw
++			},
++			.num_parents = 1,
++			.flags = CLK_SET_RATE_PARENT,
++			.ops = &clk_branch2_ops,
++		},
++	},
++};
++
+ static struct clk_branch oxili_gfx3d_clk = {
+ 	.halt_reg = 0x4028,
+ 	.clkr = {
+@@ -2651,7 +2719,8 @@ static struct clk_regmap *mmcc_msm8974_clocks[] = {
+ 	[MMSS_S0_AXI_CLK] = &mmss_s0_axi_clk.clkr,
+ 	[OCMEMCX_OCMEMNOC_CLK] = &ocmemcx_ocmemnoc_clk.clkr,
+ 	[OCMEMNOC_CLK] = &ocmemnoc_clk.clkr,
+-	[OXILI_GFX3D_CLK] = &oxili_gfx3d_clk.clkr,
++	[OXILI_GFX3D_CLK] = &oxili_gfx3d_apps_clk.clkr,
++	[GFX3D_CLK_SRC] = &mmss_gfx3d_clk_src.clkr,
+ 	[OXILICX_AHB_CLK] = &oxilicx_ahb_clk.clkr,
+ 	[OXILICX_AXI_CLK] = &oxilicx_axi_clk.clkr,
+ 	[VENUS0_AHB_CLK] = &venus0_ahb_clk.clkr,
+-- 
+GitLab
+

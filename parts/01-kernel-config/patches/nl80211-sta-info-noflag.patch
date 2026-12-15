@@ -1,0 +1,23 @@
+Android 12's wificond compares netlink attribute types without masking NLA_F_NESTED, so it cannot find
+NL80211_ATTR_STA_INFO ("Failed to get NL80211_ATTR_STA_INFO"), reports RSSI -127 and the Wi-Fi icon stays empty
+(phone, 2026-12-11). Send station info nests without the flag, as older kernels did. Tools that mask the type (iw) are unaffected.
+--- a/net/wireless/nl80211.c	2026-12-11 09:58:19.116842408 +0000
++++ b/net/wireless/nl80211.c	2026-12-11 09:58:19.164841059 +0000
+@@ -7892,7 +7892,7 @@
+ 		goto nla_put_failure;					\
+ 	} while (0)
+ 
+-	link_sinfoattr = nla_nest_start(msg, NL80211_ATTR_STA_INFO);
++	link_sinfoattr = nla_nest_start_noflag(msg, NL80211_ATTR_STA_INFO);
+ 	if (!link_sinfoattr)
+ 		goto nla_put_failure;
+ 
+@@ -8056,7 +8056,7 @@
+ {
+ 	struct nlattr *sinfoattr, *bss_param;
+ 
+-	sinfoattr = nla_nest_start(msg, NL80211_ATTR_STA_INFO);
++	sinfoattr = nla_nest_start_noflag(msg, NL80211_ATTR_STA_INFO);
+ 	if (!sinfoattr)
+ 		return -EMSGSIZE;
+ 

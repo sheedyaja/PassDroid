@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  BlackBerry Passport: input devices Android must not open. Installed as /vendor/etc/excluded-input-devices.xml
+  (InputManagerService reads it from /system/etc and /vendor/etc; EventHub::openDeviceLocked closes a device whose
+  name is listed; format from bb2droid's Classic file, Apache-2.0). Part 04 merges this with any other entries.
+
+  passport-touchpadd-pad: upstream's virtual touchpad for its "pad" scrolling mode. Android runs the daemon in drag
+  mode, which never uses it; left open it would be classified as a touch pad (BTN_TOUCH + ABS_X/Y) for nothing.
+  passport-touchpadd-abs is NOT excluded: in mouse mode upstream main.c sends the wheel steps on it (DESIGN.md,
+  "Touchpad", item on mouse-mode scrolling).
+
+  Not excluded on purpose: qcom-spmi-keypad and Synaptics 60384. The daemons grab them, so Android receives nothing
+  from them while the daemons run, and they work as plain keyboard and pointer if a daemon dies.
+-->
+<devices>
+    <device name="passport-touchpadd-pad" />
+</devices>

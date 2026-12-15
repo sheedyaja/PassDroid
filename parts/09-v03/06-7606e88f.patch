@@ -1,0 +1,53 @@
+From 7606e88fa28a3a90ec5ce8eb2b902efe3d17bf4c Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:39 -0800
+Subject: [PATCH] spmi: passport gate: allow the two charger registers
+ passport-usbin writes and the PM8941 RTC alarm registers
+
+---
+ drivers/spmi/spmi-pmic-arb.c | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/drivers/spmi/spmi-pmic-arb.c b/drivers/spmi/spmi-pmic-arb.c
+index 1bb05946f..e52a4d550 100644
+--- a/drivers/spmi/spmi-pmic-arb.c
++++ b/drivers/spmi/spmi-pmic-arb.c
+@@ -636,6 +636,35 @@ static const struct passport_write_rule passport_write_rules[] = {
+ 	/* slave 0: PM8941 VADC (peripheral 0x3100): channel select, mode, conversion request and
+ 	 * interrupt enable, used for the board thermistors. The ADC drives no rail. */
+ 	{ .sid = 0, .lo = 0x3100, .hi = 0x31ff, .len = 0 },
++	/* slave 0: PM8941 charger, two registers, BB10's own values only (passport-usbin turns
++	 * charging on when BB10 handed over with it off). The charger's protections (VMAX,
++	 * IMAX, safety timer, temperature comparators) stay as BB10 left them: not writable.
++	 *  USB_CHGPTH IUSB_MAX 0x1344: 0x0f = 1500 mA (index * 100 mA, qcom_smbb.c smbb_imax_fn)
++	 *  CHGR_CHG_CTRL 0x1049: 0x80 = CHG_EN (bit 7) or 0x00 = off; ON_BAT_FORCE (bit 0) never */
++	{ .sid = 0, .lo = 0x1344, .hi = 0x1344, .len = 1, .check_val = true,
++	  .val_ok = {0x0f, 0x0f} },
++	{ .sid = 0, .lo = 0x1049, .hi = 0x1049, .len = 1, .check_val = true,
++	  .val_ok = {0x80, 0x00} },
++	/* slave 0: PM8941 RTC alarm (peripheral 0x6100), for timed wake from sleep (rtc-pm8xxx).
++	 * BB10 leaves the RTC running (RTC_CTRL 0x6046 = 0x80) and the alarm block all zero;
++	 * the RTC counter and RTC_CTRL stay read-only (no allow-set-time).
++	 *  0x6111-0x6113 SET_TYPE/POL_HIGH/POL_LOW, 3 bytes, alarm bit 1 edge-triggered (0x02)
++	 *  0x6114 LATCHED_CLR 0x02, 0x6114-0x6115 LATCHED_CLR+EN_SET 0x02 0x02, 0x6116 EN_CLR 0x02
++	 *  0x6140-0x6143 ALARM_RW (alarm time, seconds), 0x6146 ALARM_CTRL enable 0x80 / off 0x00,
++	 *  0x6148 ALARM_CTRL2 clear status 0x00 */
++	{ .sid = 0, .lo = 0x6111, .hi = 0x6113, .len = 3, .check_val = true,
++	  .val_ok = {0x02, 0x02} },
++	{ .sid = 0, .lo = 0x6114, .hi = 0x6114, .len = 1, .check_val = true,
++	  .val_ok = {0x02, 0x02} },
++	{ .sid = 0, .lo = 0x6114, .hi = 0x6115, .len = 2, .check_val = true,
++	  .val_ok = {0x02, 0x02} },
++	{ .sid = 0, .lo = 0x6116, .hi = 0x6116, .len = 1, .check_val = true,
++	  .val_ok = {0x02, 0x02} },
++	{ .sid = 0, .lo = 0x6140, .hi = 0x6143, .len = 4 },
++	{ .sid = 0, .lo = 0x6146, .hi = 0x6146, .len = 1, .check_val = true,
++	  .val_ok = {0x80, 0x00} },
++	{ .sid = 0, .lo = 0x6148, .hi = 0x6148, .len = 1, .check_val = true,
++	  .val_ok = {0x00, 0x00} },
+ };
+ 
+ /*
+-- 
+GitLab
+

@@ -1,0 +1,11 @@
+.DS_Store
+upstream/
+out/
+*.apk
+*.idsig
+*.keystore
+*.log
+wifi.txt
+*.mdt
+*.mbn
+__pycache__/

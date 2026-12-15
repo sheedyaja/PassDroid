@@ -1,0 +1,28 @@
+From: passport-android <local@localhost>
+Subject: [PATCH] passport: init.passport.rc: enable GPU runtime PM (auto, 250 ms)
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Re-enable runtime PM autosuspend on fdb00000.gpu (250 ms delay, control=auto)
+once kernel patches 01-drm-msm-a3xx-scale-and-drop-icc-bw.patch and
+02-a330-runtime-suspend-stability.patch are running on the device.
+
+---
+diff --git a/parts/04-android-tree/device/blackberry/passport/rootdir/etc/init.passport.rc b/parts/04-android-tree/device/blackberry/passport/rootdir/etc/init.passport.rc
+--- a/parts/04-android-tree/device/blackberry/passport/rootdir/etc/init.passport.rc
++++ b/parts/04-android-tree/device/blackberry/passport/rootdir/etc/init.passport.rc
+@@ -37,10 +37,10 @@
+     # A suspended phone would also stop passport-alive's pings and return to BB10 by the deadman.
+     write /sys/power/wake_lock passport-no-suspend
+ 
+-    # GPU always powered, as upstream's image does (passport-gpu-on.conf: without it the phone wedged and reset;
+-    # passport-gpu-autosuspend.conf: 66 ms gave GPU lockups). Four Android freezes on 2026-12-11 fit that.
+-    write /sys/devices/platform/soc/fdb00000.gpu/power/autosuspend_delay_ms 3000
+-    write /sys/devices/platform/soc/fdb00000.gpu/power/control on
++    # GPU runtime PM: allow OXILI_GDSC collapse after 250 ms idle (requires gpu-pm kernel patches 01 and 02).
++    # Previously pinned with control=on (passport-gpu-on.conf / 66 ms autosuspend lockups).
++    write /sys/devices/platform/soc/fdb00000.gpu/power/autosuspend_delay_ms 250
++    write /sys/devices/platform/soc/fdb00000.gpu/power/control auto
+ 
+ on fs
+     write /dev/kmsg "passport-init: fs (system and vendor came from first stage; mounting the rest)"

@@ -1,0 +1,14 @@
+Android's system_server (uid system, CAP_SYS_NICE) moves apps' threads between cpuset/cpu groups. Mainline cgroup v1
+allows that only to root or the thread's own user, so every move fails with EACCES (phone, 2026-12-11: 8189 errors in
+5 minutes) and background apps run at foreground priority. Same rule as Android's kernels ("ANDROID: cgroup: Add
+CAP_SYS_NICE check").
+--- a/kernel/cgroup/cgroup-v1.c
++++ b/kernel/cgroup/cgroup-v1.c
+@@ -523,5 +523,6 @@
+ 	tcred = get_task_cred(task);
+ 	if (!uid_eq(cred->euid, GLOBAL_ROOT_UID) &&
+ 	    !uid_eq(cred->euid, tcred->uid) &&
+-	    !uid_eq(cred->euid, tcred->suid))
++	    !uid_eq(cred->euid, tcred->suid) &&
++	    !ns_capable(tcred->user_ns, CAP_SYS_NICE))
+ 		ret = -EACCES;

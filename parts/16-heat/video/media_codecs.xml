@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Passport: no hardware video decoder. Use AOSP's "slow-cpu" limits for the software
+     decoders (VP9 up to 1280x720, no AV1) to keep CPU heat down. -->
+<MediaCodecs>
+    <Settings>
+        <Variant name="slow-cpu" enabled="true" />
+    </Settings>
+</MediaCodecs>

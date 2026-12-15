@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport: ueventd rules (part 04). Installed as /vendor/etc/ueventd.rc, the file that
+# /system/etc/ueventd.rc imports on every device (system/core/rootdir/ueventd.rc, first two lines; bb2droid found
+# that the old path /vendor/ueventd.rc is read only when ro.product.first_api_level <= 31).
+#
+# Only what must differ from AOSP's /system/etc/ueventd.rc is here. The AOSP defaults already fit the mainline
+# drivers this phone uses:
+#   /dev/graphics/*   0660 root graphics   fbdev emulation of the msm DRM driver (software path, gfx-sw.mk)
+#   /dev/dri/*        0666 root graphics   msm DRM, part 05 (M3)
+#   /dev/input/*      0660 root input      keypad, touch, touchpad (part 06)
+#   /dev/uinput       0660 uhid uhid       part 06's virtual keyboard (part 06 asked that it is not overridden)
+#   /dev/rfkill       0660 root bluetooth  part 07
+# [memory: the AOSP default lines were not re-read for 12L; the first and the fourth are quoted by bb2droid and
+# part 06.]
+#
+# Kernel modules: ueventd must not load modules by modalias. Upstream loads qcom-spmi-keypad and rmi4 late on
+# purpose ("a boot-time load reset the phone", part 06), and part 02's initrd loads the rest in its own order.
+# Off is ueventd's default (system/core/init/ueventd_parser.h: enable_modalias_handling = false); it is written
+# out so that nobody turns it on by accident. tools/check-tree.py fails if this line changes.
+modalias_handling disabled
+
+# Firmware: not served by ueventd. The kernel's direct loader reads firmware_class.path=/mnt/vendor/passport-fw
+# (part 02 dtb arguments and fw-import), so no firmware_directories line is needed (part 07 DESIGN.md §2).
+
+# Rear camera (part 13): media controller, video and sub-device nodes of CAMSS and the IMX135, for the camera group.
+/dev/media*               0660   system     camera
+/dev/video*               0660   system     camera
+/dev/v4l-subdev*          0660   system     camera
+# Telephony (part 12): passport-qmux's QMUX channels, for rild (user radio).
+/dev/smdcntl*             0660   radio      radio

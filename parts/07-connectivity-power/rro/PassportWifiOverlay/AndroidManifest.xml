@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- targetName is required: ServiceWifiResources declares the overlayable "WifiCustomization" (product|system|vendor).
+     Without it idmap2 rejects every resource ("no resources were overlaid") and the overlay is never applied. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.passport.overlay.wifi">
+    <application android:hasCode="false" />
+    <overlay android:targetPackage="com.android.wifi.resources"
+             android:targetName="WifiCustomization"
+             android:isStatic="true" />
+</manifest>

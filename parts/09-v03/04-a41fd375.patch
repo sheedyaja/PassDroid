@@ -1,0 +1,128 @@
+From a41fd37532c85cc3359a21fb9fca5aa5a3873ff3 Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:39 -0800
+Subject: [PATCH] drm/panel: passport: reset and re-init the panel on the first
+ prepare after a system sleep
+
+---
+ .../gpu/drm/panel/panel-blackberry-passport.c | 55 +++++++++++++++----
+ 1 file changed, 44 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-blackberry-passport.c b/drivers/gpu/drm/panel/panel-blackberry-passport.c
+index cd1281e27..2e906524d 100644
+--- a/drivers/gpu/drm/panel/panel-blackberry-passport.c
++++ b/drivers/gpu/drm/panel/panel-blackberry-passport.c
+@@ -17,6 +17,7 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/suspend.h>
+ 
+ #include <drm/drm_connector.h>
+ #include <drm/drm_mipi_dsi.h>
+@@ -32,6 +33,7 @@ struct passport_panel {
+ 	struct i2c_adapter *touch_i2c;
+ 	bool prepared;
+ 	bool enabled;
++	struct notifier_block pm_nb;
+ };
+ 
+ static inline struct passport_panel *to_passport_panel(struct drm_panel *panel)
+@@ -238,6 +240,9 @@ static void passport_touch_wake(struct passport_panel *pp)
+  * passport_inited: the reset + init list ran once since boot. */
+ static bool passport_dozing;
+ static bool passport_inited;
++/* A system sleep started since the last prepare: the panel lost its TE across it (N1693), so the next
++ * prepare resets and re-inits it. */
++static bool passport_slept;
+ 
+ /* Sleep-out without a reset: touch wake, 0x11 + 125 ms, 0x29.  Used by the doze knob and by every prepare
+  * after the first. */
+@@ -253,6 +258,28 @@ static int passport_wake(struct passport_panel *pp)
+ 	return mipi_dsi_dcs_write(pp->dsi, 0x29, NULL, 0);
+ }
+ 
++/* Wake by resetting the panel, repeating the touch wake and sending the init list, as the first prepare
++ * does.  The plain wake (0x11/0x29) left TE dead and showed static on the panel.  Used by the doze knob's
++ * 0 and by the first prepare after a system sleep. */
++static int passport_reinit(struct passport_panel *pp)
++{
++	gpiod_set_value_cansleep(pp->reset_gpio, 1);
++	msleep(200);
++	gpiod_set_value_cansleep(pp->reset_gpio, 0);
++	msleep(250);
++	passport_touch_wake(pp);
++	return passport_send_seq(pp, passport_init_seq, ARRAY_SIZE(passport_init_seq));
++}
++
++/* Mark the sleep before the devices suspend; DRM's resume commit (the prepare) runs before POST_SUSPEND,
++ * so the flag must be set on PREPARE. */
++static int passport_pm_notify(struct notifier_block *nb, unsigned long event, void *unused)
++{
++	if (event == PM_SUSPEND_PREPARE || event == PM_HIBERNATION_PREPARE)
++		passport_slept = true;
++	return NOTIFY_DONE;
++}
++
+ static int passport_panel_prepare(struct drm_panel *panel)
+ {
+ 	struct passport_panel *pp = to_passport_panel(panel);
+@@ -275,7 +302,18 @@ static int passport_panel_prepare(struct drm_panel *panel)
+ 	/* unprepare leaves the panel awake (below), so a re-prepare has nothing to do unless the doze knob
+ 	 * put the panel to sleep first; then the plain wake is still the only option after a host power cycle. */
+ 	if (passport_inited) {
+-		ret = passport_dozing ? passport_wake(pp) : 0;
++		if (passport_slept) {
++			/* After a system sleep the host was power cycled and the panel's TE is dead (N1693:
++			 * pp done time out on every commit); only the full re-init revives it (doze 1 -> 0
++			 * did).  Best effort: on failure warn and go on, as the panel is no worse off. */
++			passport_slept = false;
++			ret = passport_reinit(pp);
++			if (ret < 0)
++				dev_warn(pp->panel.dev, "re-init after sleep failed: %d\n", ret);
++			ret = 0;
++		} else {
++			ret = passport_dozing ? passport_wake(pp) : 0;
++		}
+ 		if (ret < 0)
+ 			goto err;
+ 		passport_dozing = false;
+@@ -412,16 +450,7 @@ static ssize_t doze_store(struct device *dev, struct device_attribute *attr,
+ 		if (on) {
+ 			ret = passport_send_seq(pp, passport_off_seq, ARRAY_SIZE(passport_off_seq));
+ 		} else {
+-			/* The plain wake (0x11/0x29) left TE dead and showed static on the panel.  Wake by
+-			 * resetting the panel, repeating the touch wake and sending the init list, as the first
+-			 * prepare does, with the DSI host left up (the earlier reset failed only after a host
+-			 * power cycle). */
+-			gpiod_set_value_cansleep(pp->reset_gpio, 1);
+-			msleep(200);
+-			gpiod_set_value_cansleep(pp->reset_gpio, 0);
+-			msleep(250);
+-			passport_touch_wake(pp);
+-			ret = passport_send_seq(pp, passport_init_seq, ARRAY_SIZE(passport_init_seq));
++			ret = passport_reinit(pp);
+ 		}
+ 		if (ret >= 0)
+ 			passport_dozing = on;
+@@ -528,6 +557,9 @@ static int passport_probe(struct mipi_dsi_device *dsi)
+ 	/* The doze knob is optional; the panel works without it. */
+ 	if (device_create_file(dev, &dev_attr_doze))
+ 		dev_warn(dev, "doze knob not created\n");
++	pp->pm_nb.notifier_call = passport_pm_notify;
++	if (register_pm_notifier(&pp->pm_nb))
++		dev_warn(dev, "no PM notifier; no re-init after sleep\n");
+ 	return 0;
+ }
+ 
+@@ -535,6 +567,7 @@ static void passport_remove(struct mipi_dsi_device *dsi)
+ {
+ 	struct passport_panel *pp = mipi_dsi_get_drvdata(dsi);
+ 
++	unregister_pm_notifier(&pp->pm_nb);
+ 	device_remove_file(&dsi->dev, &dev_attr_doze);
+ 	mipi_dsi_detach(dsi);
+ 	drm_panel_remove(&pp->panel);
+-- 
+GitLab
+

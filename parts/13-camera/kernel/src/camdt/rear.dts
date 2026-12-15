@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Stage B (passport-camdt-rear.ko): rear Sony IMX135. Needs stage A loaded.
+ * Wiring from BlackBerry's msm8974-camera-sensor-oslo.dtsi (BBAndroids, lineage-18.1):
+ *   CCI master 1, 7-bit 0x10 (downstream slave-id 0x20), ID reg 0x0016 = 0x0135
+ *   CSIPHY0/CSID0, 4 data lanes; lane-assign 0x4320 / mask 0x1f = data on PHY lanes 0,2,3,4,
+ *   clock on PHY lane 1 (the same map as amami's IMX200, which streams)
+ *   MCLK0 = gpio15 (cam_mclk0); reset gpio23 (CAM_RESET1); CAM_LDO_EN gpio27 (shared with front)
+ *   cam_vdig = pm8941 l3 at 1.05 V; cam_vio = pm8941 lvs3
+ * Loading this module drives NOTHING: it only adds nodes and registers l3/lvs3 with the RPM
+ * regulator driver. Registration sends no RPM message (qcom_smd-regulator keeps the 1.05 V until
+ * the first enable). Power, GPIO 23/27 and the MCLK pin are touched only by imx135.ko, and only
+ * with allow_power=1.
+ */
+/dts-v1/;
+#include <dt-bindings/clock/qcom,mmcc-msm8974.h>
+#include <dt-bindings/gpio/gpio.h>
+#include "live-phandles.h"
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	passport,expect = "0x1f=qcom,msm8974-pinctrl", "0x57=qcom,mmcc-msm8974";
+
+	/* Second instance of the pm8941 RPM regulator driver, for l3 and lvs3 only */
+	regulators-cam {
+		passport,parent = "compatible:qcom,rpm-msm8974";
+		passport,device;
+		/* parent device = the rpmsg device that the live regulators-1 hangs off */
+		passport,device-parent-like = "qcom,rpm-pm8941-regulators";
+		compatible = "qcom,rpm-pm8941-regulators";
+
+		l3 {
+			regulator-name = "cam_vdig";
+			regulator-min-microvolt = <1050000>;
+			regulator-max-microvolt = <1050000>;
+			phandle = <CAM_L3>;
+		};
+
+		lvs3 {
+			regulator-name = "cam_vio";
+			phandle = <CAM_LVS3>;
+		};
+	};
+
+	cam-mclk0-on-state {
+		passport,parent = "/soc/pinctrl@fd510000";
+		pins = "gpio15";
+		function = "cam_mclk0";
+		drive-strength = <2>;
+		bias-disable;
+		phandle = <CAM_MCLK0_ON>;
+	};
+
+	cam-mclk0-off-state {
+		passport,parent = "/soc/pinctrl@fd510000";
+		pins = "gpio15";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		phandle = <CAM_MCLK0_OFF>;
+	};
+
+	camera@10 {
+		passport,parent = "/soc/cci@fda0c000/i2c-bus@1";
+		compatible = "sony,imx135";
+		reg = <0x10>;
+
+		/*
+		 * 19.2 MHz from XO only. msm8974's MCLK RCGs have no M/N counter (amami 0090):
+		 * a 24 MHz request gives 120 MHz into INCK. imx135.ko refuses any other rate.
+		 */
+		clocks = <LIVE_MMCC CAMSS_MCLK0_CLK>;
+
+		vdig-supply = <CAM_L3>;
+		vio-supply = <CAM_LVS3>;
+
+		/* XCLR, active low. Requested only at power-on (allow_power=1). */
+		reset-gpios = <LIVE_TLMM 23 GPIO_ACTIVE_LOW>;
+		/* CAM_LDO_EN: needs the user's yes. Requested only at power-on (allow_power=1). */
+		passport,ldo-en-gpios = <LIVE_TLMM 27 GPIO_ACTIVE_HIGH>;
+		/*
+		 * GPIO 26: AF/OIS (peacock) supply enable. BB10 raises it before 27 and drops it
+		 * after 27. User's yes 2026-12-13. Requested only with allow_af=1.
+		 */
+		passport,af-en-gpios = <LIVE_TLMM 26 GPIO_ACTIVE_HIGH>;
+
+		/* Not "default": the driver core must not mux gpio15 at probe */
+		pinctrl-names = "active", "off";
+		pinctrl-0 = <CAM_MCLK0_ON>;
+		pinctrl-1 = <CAM_MCLK0_OFF>;
+
+		orientation = <1>;	/* back */
+
+		port {
+			endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <439680000>;	/* 879.36 Mbps per lane, imx135.c */
+				remote-endpoint = <CAM_CSIPHY0_EP>;
+				phandle = <CAM_IMX135_EP>;
+			};
+		};
+	};
+
+	ports {
+		passport,parent = "/soc/camss@fda0ac00";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+
+			endpoint {
+				bus-type = <4>;		/* MEDIA_BUS_TYPE_CSI2_DPHY */
+				clock-lanes = <1>;
+				data-lanes = <0 2 3 4>;
+				remote-endpoint = <CAM_IMX135_EP>;
+				phandle = <CAM_CSIPHY0_EP>;
+			};
+		};
+	};
+};

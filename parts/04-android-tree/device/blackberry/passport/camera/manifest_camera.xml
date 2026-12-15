@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  BlackBerry Passport camera (part 13): the AOSP camera provider 2.4 service (binderized, 32-bit) with the
+  legacy wrapper, which loads camera.libcamera.so (ro.hardware.camera=libcamera). BoardConfig.mk adds this
+  fragment only when the libcamera HAL is staged (vendor/passport-camera-hal).
+-->
+<manifest version="1.0" type="device">
+    <hal format="hidl">
+        <name>android.hardware.camera.provider</name>
+        <transport>hwbinder</transport>
+        <version>2.4</version>
+        <interface>
+            <name>ICameraProvider</name>
+            <instance>legacy/0</instance>
+        </interface>
+    </hal>
+</manifest>

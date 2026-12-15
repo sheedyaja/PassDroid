@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     BlackBerry Passport (device tree): framework-res overlay, active in every build (device.mk).
+     The Passport has no back, home or recents key (its keyboard and touch keyboard have none), so Android needs the
+     on-screen navigation bar. LineageOS 19.1 left it off on the phone (config_showNavigationBar=false, boot 27).
+     Live fix since boot 30: qemu.hw.mainkeys=0 at early-boot (DisplayPolicy and SystemUI read that property after
+     this resource and let it win). init.passport.rc keeps that setprop as a fallback, in case this overlay is
+     built as a vendor RRO that OverlayManager does not enable (seen in bb2droid for its lineage-sdk overlay). -->
+<resources>
+    <bool name="config_showNavigationBar">true</bool>
+    <!-- Three buttons (0), as set live on the phone: on a 1440x1440 square screen the gesture pill is hard to reach
+         and the keyboard area below the screen takes no swipe. A navigation-mode overlay chosen later in Settings
+         still wins over this default. -->
+    <integer name="config_navBarInteractionMode">0</integer>
+</resources>

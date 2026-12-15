@@ -1,0 +1,99 @@
+{
+  "_comment": [
+    "SPDX-License-Identifier: GPL-3.0-or-later",
+    "microSD card layout for Android (LineageOS 19.1) on the BlackBerry Passport. Part 03.",
+    "Read by cardplan.py, which checks it against fstab.passport. See DESIGN.md for the reasons.",
+    "Sizes are MiB. 'rest' means: what is left of the card after every other partition and the tail reserve.",
+    "Partition 6 exists only on a card shared with Debian (cardplan.py --debian-mib N, N > 0)."
+  ],
+  "schema": 1,
+  "table": "mbr",
+  "disk_signature": "0x50414e44",
+  "disk_signature_note": "A fixed value, the same on every card of this layout (ASCII 'DNAP' as stored). Not a card or device identifier",
+  "align_mib": 4,
+  "p1_start_mib": 1,
+  "p1_start_note": "p1 is exactly Passport Linux's p1 (install-card: start sector 2048, 2097152 sectors, type 0x0c, label PASSPORT), so a Debian card's FAT can be kept. Every later partition starts on a 4 MiB boundary",
+  "tail_reserve_mib": 4,
+  "sd_host": {
+    "dt_label": "sdhc_2",
+    "dt_node": "mmc@f98a4900",
+    "platform_device": "soc/f98a4900.mmc",
+    "dt_alias": "mmc0",
+    "whole_card": "mmcblk0",
+    "emmc_dt_label_never_used": "sdhc_1",
+    "emmc_dt_node_never_used": "mmc@f9824900"
+  },
+  "android_block_prefix": "/dev/block/mmcblk0p",
+  "debian_default_mib": 8192,
+  "partitions": [
+    {
+      "number": 1,
+      "name": "bb10-fat",
+      "kind": "primary",
+      "mbr_type": "0x0c",
+      "fs": "vfat",
+      "label": "PASSPORT",
+      "size_mib": 1024,
+      "mount": null,
+      "contents": "BB10 sees this partition. Downloads, INSTALL-LOG.txt, boot logs, install marker. Same size and label as Passport Linux"
+    },
+    {
+      "number": 2,
+      "name": "system",
+      "kind": "primary",
+      "mbr_type": "0x83",
+      "fs": "ext4",
+      "label": "android-system",
+      "size_mib": 4096,
+      "mount": "/system",
+      "contents": "system.img (system-as-root), with Google apps if the user adds them"
+    },
+    {
+      "number": 3,
+      "name": "vendor",
+      "kind": "primary",
+      "mbr_type": "0x83",
+      "fs": "ext4",
+      "label": "android-vendor",
+      "size_mib": 512,
+      "mount": "/vendor",
+      "contents": "vendor.img: Mesa, gralloc, hwcomposer, HALs, kernel modules, firmware copied from the user's BB10"
+    },
+    {
+      "number": 4,
+      "name": "extended",
+      "kind": "extended",
+      "mbr_type": "0x0f",
+      "fs": null,
+      "label": null,
+      "size_mib": "container",
+      "mount": null,
+      "contents": "Container for the logical partitions 5 and 6. No file system"
+    },
+    {
+      "number": 5,
+      "name": "userdata",
+      "kind": "logical",
+      "mbr_type": "0x83",
+      "fs": "ext4",
+      "label": "android-data",
+      "size_mib": "rest",
+      "min_mib": 4096,
+      "mount": "/data",
+      "contents": "Android /data. Written as zeros at its start by the installer; Android formats it on first boot (formattable)"
+    },
+    {
+      "number": 6,
+      "name": "passport-root",
+      "kind": "logical",
+      "optional": true,
+      "mbr_type": "0x83",
+      "fs": "ext4",
+      "label": "passport-root",
+      "size_mib": "debian",
+      "min_mib": 4096,
+      "mount": null,
+      "contents": "Debian root of Passport Linux (found by its label). Only on a card shared with Debian; Android never mounts it"
+    }
+  ]
+}

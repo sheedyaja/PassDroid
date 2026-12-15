@@ -1,0 +1,33 @@
+From ca72f28d32f3a9b3af467a77565d3d1efbbcfa69 Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:39 -0800
+Subject: [PATCH] mmc: sdhci-msm: wait for a power irq only when the 1.8V
+ enable bit really changes
+
+---
+ drivers/mmc/host/sdhci-msm.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/mmc/host/sdhci-msm.c b/drivers/mmc/host/sdhci-msm.c
+index 4aff965f0..2558d8eb1 100644
+--- a/drivers/mmc/host/sdhci-msm.c
++++ b/drivers/mmc/host/sdhci-msm.c
+@@ -2321,6 +2321,15 @@ static int __sdhci_msm_check_write(struct sdhci_host *host, u16 val, int reg)
+ 
+ 	switch (reg) {
+ 	case SDHCI_HOST_CONTROL2:
++		/*
++		 * The power irq fires only when the 1.8V enable bit changes,
++		 * so a write that leaves it as it is (any read-modify-write
++		 * of this register, e.g. on a board whose vqmmc is fixed at
++		 * 2.95V) must not wait for one.
++		 */
++		if (!((readw_relaxed(host->ioaddr + reg) ^ val) &
++		      SDHCI_CTRL_VDD_180))
++			break;
+ 		req_type = (val & SDHCI_CTRL_VDD_180) ? REQ_IO_LOW :
+ 			REQ_IO_HIGH;
+ 		break;
+-- 
+GitLab
+

@@ -1,0 +1,13 @@
+<!-- From GloDroid glodroid_device common/graphics (Apache-2.0, commit 95fe5bd75c76), without its
+     target-level="7" (Android 13): the device manifest of part 04 sets the target level. -->
+<manifest version="1.0" type="device">
+    <hal format="hidl">
+        <name>android.hardware.graphics.composer</name>
+        <transport>hwbinder</transport>
+        <version>2.4</version>
+        <interface>
+            <name>IComposer</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</manifest>

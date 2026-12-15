@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# qthermal: CPU frequency limit like Qualcomm's msm_thermal (parts/13-heat). Run by init-wrapper from a tmpfs with
+# busybox applet links on PATH, in its own mount namespace, so it keeps the initrd's /sys after Android starts.
+# Usage: qthermal SYS LIMIT HYST
+#   Hottest of the four Krait sensors, every 250 ms: at LIMIT+8 C or more the top allowed frequency goes down 2 steps
+#   (Krait heats by 20 C in a second at boot); from LIMIT to LIMIT+8 it goes down one step a second; below LIMIT-HYST
+#   it goes up one step a second; in between it holds (a 250 ms step down at LIMIT ran to the floor, phone test). Only scaling_max_freq is written; cores are never taken offline.
+#   bb10_spf2 and the dtb trips stay the safety path; this only keeps the CPU out of their range.
+SYS=$1; LIMIT=$2; HYST=$3
+C=$SYS/devices/system/cpu
+set -- $(cat $C/cpu0/cpufreq/scaling_available_frequencies) || exit 1
+N=$#; [ $N -ge 2 ] || exit 1
+lvl=$N; tick=0
+Z=""
+for z in $SYS/class/thermal/thermal_zone*; do
+	case "$(cat $z/type)" in cpu[0-3]-thermal) Z="$Z $z/temp";; esac
+done
+[ -n "$Z" ] || exit 1
+while :; do
+	t=0
+	for f in $Z; do read v < $f && [ "$v" -gt $t ] && t=$v; done
+	t=$((t / 1000)); old=$lvl
+	if [ $t -ge $((LIMIT + 8)) ]; then
+		lvl=$((lvl - 2)); [ $lvl -lt 1 ] && lvl=1
+	elif [ $t -ge $LIMIT ] && [ $((tick % 4)) -eq 0 ]; then
+		lvl=$((lvl - 1)); [ $lvl -lt 1 ] && lvl=1
+	elif [ $t -lt $((LIMIT - HYST)) ] && [ $((tick % 4)) -eq 0 ]; then
+		lvl=$((lvl + 1)); [ $lvl -gt $N ] && lvl=$N
+	fi
+	if [ $lvl -ne $old ]; then
+		eval f=\${$lvl}
+		for p in $C/cpufreq/policy*; do echo $f > $p/scaling_max_freq; done 2>/dev/null
+	fi
+	tick=$((tick + 1))
+	sleep 0.25
+done

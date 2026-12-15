@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport: device init script (part 04). Installed as /vendor/etc/init/hw/init.passport.rc; AOSP init.rc
+# imports it as /vendor/etc/init/hw/init.${ro.hardware}.rc (ro.hardware=passport from androidboot.hardware, part 02
+# dtb arguments).
+#
+# Hard constraint (user, 2026-12-10): the power and volume buttons are dead. Nothing here waits for a key. The
+# deadman is part 02's (passport-alive in init.passport.boot.rc); nothing in this file writes the hand-off
+# driver's parameters, and nothing here blocks init for long: every exec is short, the log service is a service.
+#
+# Imports: they are parsed after this file, so for a shared trigger this file's commands run first.
+#   init.passport.boot.rc          part 02: deadman pings, FAT boot log, firmware tmpfs, mb-end on shutdown
+#   init.passport.connectivity.rc  part 07: headless Wi-Fi from the card, battery, Bluetooth. A missing import
+#                                  is logged by init and skipped, so the tree boots without part 07 too.
+# Part 05 (graphics) and part 06 (input) install their rc files in /vendor/etc/init/, which init reads by itself.
+#
+# SELinux: bring-up is userdebug with androidboot.selinux=permissive; services of this file run as u:r:su:s0 like
+# part 02's and bb2droid's.
+
+import /vendor/etc/init/hw/init.passport.boot.rc
+import /vendor/etc/init/hw/init.passport.connectivity.rc
+
+# --- Init progress in the kernel log ----------------------------------------------------------------------------
+# One line per stage, so the pstore console (kept across the reset into BB10, copied to the card's FAT by the next
+# boot's initrd, part 02) shows how far Android got even when nothing else was written. init's own
+# "processing action" lines go to the kernel log too; these are easy to grep for: "passport-init:".
+on early-init
+    write /dev/kmsg "passport-init: early-init"
+
+on init
+    write /dev/kmsg "passport-init: init"
+    # ueventd makes /dev/input only with the first input device. Before part 06's modules load there is none, and
+    # system_server aborts without the directory ("Could not register INotify for /dev/input", phone, 2026-12-11).
+    mkdir /dev/input 0755 root input
+    # No autosuspend (part 01 request; suspend does not work under Linux on this phone, docs/findings.md).
+    # A kernel wakeup source held for the whole run keeps the system awake: SystemSuspend's read of
+    # /sys/power/wakeup_count waits while a wakeup source is active. Needs CONFIG_PM_WAKELOCKS (part 01: on).
+    # A suspended phone would also stop passport-alive's pings and return to BB10 by the deadman.
+    write /sys/power/wake_lock passport-no-suspend
+
+    # GPU always powered, as upstream's image does (passport-gpu-on.conf: without it the phone wedged and reset;
+    # passport-gpu-autosuspend.conf: 66 ms gave GPU lockups). Four Android freezes on 2026-12-11 fit that.
+    write /sys/devices/platform/soc/fdb00000.gpu/power/autosuspend_delay_ms 3000
+    write /sys/devices/platform/soc/fdb00000.gpu/power/control on
+
+on fs
+    write /dev/kmsg "passport-init: fs (system and vendor came from first stage; mounting the rest)"
+    # /system and /vendor were mounted by first-stage init from /fstab.passport in the ramdisk; --early mounts the
+    # other entries that are not "latemount" (none today), --late mounts /data (part 03 fstab).
+    mount_all /vendor/etc/fstab.passport --early
+
+on late-fs
+    write /dev/kmsg "passport-init: late-fs, mounting /data"
+    mount_all /vendor/etc/fstab.passport --late
+
+on post-fs
+    write /dev/kmsg "passport-init: post-fs"
+    # Parent of part 02's /mnt/vendor/passport-fat and /mnt/vendor/passport-fw (init's mkdir makes no parents).
+    mkdir /mnt/vendor 0755 root root
+
+on post-fs-data
+    write /dev/kmsg "passport-init: post-fs-data (/data mounted)"
+    # init.rc's post-fs-data (which ran just before this) sets this to false, over vendor.prop's true. This kernel
+    # has no ashmem, so without memfd no process can share memory: no graphics buffers (emulator, 2026-12-11).
+    setprop sys.use_memfd true
+    # adb over TCP, as early as adbd can run: adbd lives in the com.android.adbd APEX, which apexd activates in
+    # init.rc's post-fs-data (its commands run before this file's). Port 5555 unless something set another one
+    # already; part 07's passport-net.sh sets the port from the card's wifi.txt and restarts adbd once Wi-Fi is up.
+    # init.usb.rc starts adbd again at "boot" through sys.usb.config=adb (userdebug), so a failure here is
+    # repaired there. adbd reads the port once, at start (packages/modules/adb daemon/main.cpp).
+    setprop service.adb.tcp.port ${service.adb.tcp.port:-5555}
+    start adbd
+    # logcat to the card's FAT partition, readable from BB10 after the phone is back there.
+    start passport-logcat
+
+on zygote-start
+    write /dev/kmsg "passport-init: zygote-start"
+
+on early-boot
+    # Navigation bar fallback (live since boot 30): the Passport has no back/home/recents key. The device overlay
+    # sets config_showNavigationBar=true; this property wins over the resource in DisplayPolicy and SystemUI, so the
+    # bar shows even if that overlay is not applied. vendor_init may set qemu_hw_prop (vendor_init.te).
+    setprop qemu.hw.mainkeys 0
+
+on boot
+    # CPU ceiling 1728 MHz (940 mV on the shared Krait rail instead of 985 mV at 2188 MHz). The cores then stay
+    # below the 80 C passive trip in normal use instead of falling to 600 MHz (parts/13-heat/README.md, boot 75).
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 1728000
+    write /sys/devices/system/cpu/cpufreq/policy1/scaling_max_freq 1728000
+    write /sys/devices/system/cpu/cpufreq/policy2/scaling_max_freq 1728000
+    write /sys/devices/system/cpu/cpufreq/policy3/scaling_max_freq 1728000
+    write /dev/kmsg "passport-init: boot"
+    # Compressed swap in RAM (part 03 fstab, zram line). A kernel without zram only logs a failure.
+    swapon_all /vendor/etc/fstab.passport
+
+on property:sys.boot_completed=1
+    write /dev/kmsg "passport-init: boot completed"
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-bringup.sh dmesg boot_completed
+    # Part 06: show the on-screen keyboard although the physical keyboard is attached (only while unset).
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-bringup.sh ime-default
+    # Linux 6.3+ answers a one-way call to a frozen app with BR_TRANSACTION_PENDING_FROZEN, which Android 12's
+    # libbinder does not know: "BAD COMMAND 29204", system_server dies (phone, 2026-12-11). So no app is frozen.
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-bringup.sh no-freezer
+    # Double-tap on the status bar puts the phone to sleep: on by default, once per /data (the power key is hard to
+    # reach on this phone). The user's later choice in Settings is kept.
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-bringup.sh double-tap-sleep
+
+# Without a USB gadget (CONFIG_USB_SUPPORT is off, part 01) init.usb.rc's legacy path runs: a switch of
+# sys.usb.config through "none" (UsbDeviceManager does that when it changes functions) stops adbd. Start it again
+# at once, so adb over TCP survives. Both actions are queued for the same property change; init.usb.rc's comes
+# first (parsed first), so the net effect is a restart. [memory: UsbDeviceManager's switch sequence, not re-read]
+on property:sys.usb.config=none && property:sys.usb.configfs=0
+    start adbd
+
+# --- Services -------------------------------------------------------------------------------------------------------
+# logcat of all buffers into this boot's folder on the FAT partition (android-logs/boot-N/logcat.txt), synced
+# every 5 s so a reset by the deadman keeps most of it. Off with androidboot.passport.fatlog=0 (dtb argument).
+service passport-logcat /system/bin/sh /vendor/bin/passport-bringup.sh logcat
+    user root
+    group root log
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+# adb over Wi-Fi when the framework, not passport-net.sh, made the connection. Only when the card's network file was
+# accepted (part 07 has then installed the user's adb key). The framework stops adbd during boot, hence at the end.
+on property:sys.boot_completed=1 && property:vendor.passport.net.state=ready
+    setprop service.adb.tcp.port 5555
+    restart adbd

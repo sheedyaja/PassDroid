@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- BlackBerry Passport, part 07. Wi-Fi off and background scanning off on a fresh /data, so the framework does not
+     take wlan0 while the headless connection (passport-net.sh) runs; the hand-over turns it on. -->
+<resources>
+    <bool name="def_wifi_on">false</bool>
+    <bool name="def_wifi_scan_always_available">false</bool>
+</resources>

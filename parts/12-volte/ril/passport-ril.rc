@@ -1,0 +1,26 @@
+# Passport telephony: adopt BB10's QMUX channels, switch the radio on (not kept by the modem), run rild + libq20-ril,
+# mobile data on rmnet0 (passport-bamdmux).
+on post-fs-data
+    insmod /vendor/lib/modules/passport-qmux.ko allow_mode=1 allow_wds=1
+    # Mobile data: BAM-DMUX channel 0 as rmnet0, opened as BB10 does (OPEN_NO_A2_PC; DATA-PATH.md runs 7-9), IPv4 only.
+    insmod /vendor/lib/modules/passport-bamdmux.ko attach=1 assume_open=1 power_test=1 open_cmd=4
+    write /proc/sys/net/ipv6/conf/rmnet0/disable_ipv6 1
+    chown radio radio /dev/smdcntl0
+    chmod 0660 /dev/smdcntl0
+    setprop vendor.rild.libpath /vendor/lib/libq20-ril.so
+    setprop vendor.rild.libargs "-d /dev/smdcntl0 -i rmnet0 -l auto"
+    setprop ro.vendor.q20.ril.data_default on
+    setprop vendor.q20.ril.ipfam 1
+    start vendor.passport-radio
+
+service vendor.passport-radio /vendor/bin/passport-radio online
+    user radio
+    group radio
+    oneshot
+    disabled
+
+service vendor.ril-daemon /vendor/bin/hw/rild
+    class main
+    user radio
+    group radio cache inet misc audio log readproc wakelock
+    capabilities BLOCK_SUSPEND NET_ADMIN NET_RAW

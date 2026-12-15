@@ -1,0 +1,44 @@
+/dts-v1/;
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	ranges;
+
+	dma-controller@fe104000 {
+		compatible = "qcom,bam-v1.4.0";
+		reg = <0xfe104000 0x20000>;
+		interrupts-extended = <1 0 164 4>;
+		#dma-cells = <1>;
+		qcom,controlled-remotely;
+		qcom,ee = <1>;
+		qcom,num-ees = <2>;
+		num-channels = <31>;
+		phandle = <0x901>;
+	};
+
+	slim-ngd@fe12f000 {
+		compatible = "qcom,slim-ngd-v1.5.0";
+		reg = <0xfe12f000 0x2c000>;
+		interrupts-extended = <1 0 163 4>;
+		dmas = <0x901 3>, <0x901 4>;
+		dma-names = "rx", "tx";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		slim@1 {
+			reg = <1>;
+			#address-cells = <2>;
+			#size-cells = <0>;
+
+			ifd@0,0 {
+				compatible = "slim217,a0";
+				reg = <0 0>;
+			};
+
+			codec@1,0 {
+				compatible = "slim217,a0";
+				reg = <1 0>;
+			};
+		};
+	};
+};

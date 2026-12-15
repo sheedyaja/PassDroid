@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// passport-keysd: tap for letter, hold for symbol; Space/Enter/Backspace as Shift/Ctrl/Meta when held;
+// Backspace-held actions for power, volume, back, home, screenshot. See ../DESIGN.md.
+// Part 04 places this directory in device/blackberry/passport/input/keysd.
+
+cc_binary {
+    name: "passport-keysd",
+    vendor: true,
+    srcs: ["main.c", "keylogic.c"],
+    cflags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"],
+    init_rc: ["init.passport.input.rc"],
+}
+
+cc_test_host {
+    name: "passport-keysd-test",
+    srcs: ["test_keylogic.c", "keylogic.c"],
+    cflags: ["-std=c11", "-Wall", "-Wextra", "-Werror"],
+    test_options: { unit_test: true },
+}
+
+sh_binary {
+    name: "passport-input-modules.sh",
+    vendor: true,
+    src: "passport-input-modules.sh",
+}

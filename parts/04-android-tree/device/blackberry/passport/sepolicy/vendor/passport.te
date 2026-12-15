@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport (part 04): the vendor policy the permissive bring-up needs, and no more.
+#
+# The bring-up is userdebug with androidboot.selinux=permissive (part 02). Every Passport service and exec runs as
+# u:r:su:s0 (parts 02, 04, 06's module loader, 07), which the stock userdebug policy defines; a denial is logged
+# as "avc: denied ... permissive=1" and does not stop anything. Collect those on the phone before writing the
+# domains an enforcing build needs (part 07 sepolicy/SELINUX.md and part 06 sepolicy/NOTES.md list them).
+#
+# What must exist so the policy compiles and init can set the properties: the property type below.
+vendor_internal_prop(vendor_passport_prop)

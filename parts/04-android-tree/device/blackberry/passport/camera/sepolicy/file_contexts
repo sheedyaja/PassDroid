@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport camera (part 13): CAMSS media controller and sub-device nodes get the camera device type
+# (AOSP labels only /dev/video*). Only with the libcamera HAL staged (BoardConfig.mk).
+/dev/media[0-9]+           u:object_r:video_device:s0
+/dev/v4l-subdev[0-9]+      u:object_r:video_device:s0

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     Part 05: SettingsProvider defaults for a fresh /data. Screen blank and wake are broken on this panel
+     upstream, and this phone's power button is dead, so Android must not blank the screen by itself
+     during bring-up (screen-off.md). Resource names from AOSP SettingsProvider res/values/defaults.xml
+     (from memory; part 04 checks them against the tree). -->
+<resources>
+    <!-- Longest timeout the setting accepts (int, ms). The Settings app can still pick a shorter one. -->
+    <integer name="def_screen_off_timeout">2147483647</integer>
+    <!-- No keyguard: nothing to unlock with if the screen ever does go off and come back. -->
+    <bool name="def_lockscreen_disabled">true</bool>
+</resources>

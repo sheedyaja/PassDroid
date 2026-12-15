@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# BlackBerry Passport: Android fstab. Every partition is on the microSD card (SDCC2, dt node
+# mmc@f98a4900, label sdhc_2). The eMMC (sdhc_1) stays disabled in the dtb; Linux never
+# registers it. Layout: parts/03-card-layout/layout.json (cardplan.py selftest checks that this
+# file and the layout agree). Reasons: parts/03-card-layout/DESIGN.md.
+#
+# Card: MBR.  p1 FAT32 (BB10's), p2 system, p3 vendor, p4 extended, p5 userdata (logical),
+#             p6 passport-root (logical, only on a card shared with Debian; Android ignores it).
+#
+# Why /dev/block/mmcblk0pN:
+# - An MBR has no partition names, so the kernel's block uevents carry no PARTNAME. First-stage
+#   init then takes the basename of each first_stage_mount entry (mmcblk0p2) and waits for a block
+#   uevent whose last path element is that name (init/first_stage_mount.cpp GetDmVerityDevices,
+#   init/block_dev_initializer.cpp HandleUevent, android12L-release). It creates
+#   /dev/block/mmcblk0p2 itself (init/devices.cpp HandleUevent).
+# - mmcblk0 is the card only because the dtb gives the SD host the alias mmc0 (request to part 02).
+#   Mainline names the disk "mmcblk<host index>" and takes the host index from the "mmc" alias;
+#   without an alias the index depends on probe order, and sdhci-msm probes asynchronously
+#   (drivers/mmc/core/block.c, host.c, drivers/mmc/host/sdhci-msm.c).
+# - The ramdisk wrapper (part 02) refuses to start Android unless /sys/block/mmcblk0 is the SD card
+#   on f98a4900.mmc with partitions 2, 3 and 5. That is the guard against a wrong number.
+#
+# Install this file twice (part 04): /fstab.passport in the ramdisk (first stage; found through
+# androidboot.hardware=passport) and /vendor/etc/fstab.passport (second-stage mount_all).
+#
+# No encryption, no metadata partition, no AVB/dm-verity: with the card out of the phone, the data
+# can be read. errors=remount-ro on /data so an ext4 error leaves a running system to inspect over
+# adb, instead of a panic (and a return to BB10) that hides it.
+#
+#<src>                 <mnt_point>  <type>  <mnt_flags and options>                                                         <fs_mgr_flags>
+/dev/block/mmcblk0p2   /system      ext4    ro,barrier=1                                                                    wait,first_stage_mount
+/dev/block/mmcblk0p3   /vendor      ext4    ro,barrier=1                                                                    wait,first_stage_mount
+/dev/block/mmcblk0p5   /data        ext4    noatime,nosuid,nodev,barrier=1,data=ordered,noauto_da_alloc,errors=remount-ro   latemount,wait,check,formattable
+
+# Compressed swap in RAM. Needs CONFIG_ZRAM and an LZ4 or LZO compressor (part 01). Size provisional.
+/dev/block/zram0       none         swap    defaults                                                                        zramsize=536870912
+
+# p1 (FAT, BB10's) is not mounted by Android here. Part 02's wrapper writes logs to it before
+# Android starts; if Android itself needs it later, add a vfat line with nofail, not first_stage_mount.

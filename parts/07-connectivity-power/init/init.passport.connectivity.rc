@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport: Wi-Fi, Bluetooth, battery and charger glue (part 07). Part 04 installs it as
+# /vendor/etc/init/hw/init.passport.connectivity.rc and imports it from init.passport.rc, after part 02's
+#     import /vendor/etc/init/hw/init.passport.boot.rc
+# Scripts beside it in /vendor/bin: passport-net.sh, passport-hw.sh, passport-bt-addr.sh, passport-fw.sh.
+# Design: parts/07-connectivity-power/DESIGN.md.
+#
+# Part 02 owns the hand-off driver: nothing here writes /sys/module/passport_handoff/parameters (its
+# passport-alive service is the only writer of "alive"; its "on shutdown" exec of mb-end-android is the only way
+# out). Every exec below is bounded in time (each script's waits are at most 30 s), so none can hold init's queue
+# past the deadman that passport-alive keeps fed.
+#
+# Firmware: the tmpfs /mnt/vendor/passport-fw (firmware_class.path) is mounted and filled by part 02's rc at
+# post-fs. The filling step should run "/vendor/bin/passport-fw.sh import" (checks every file before placing
+# it); see REPORT.md, requests to part 02.
+#
+# seclabel u:r:su:s0 is the bring-up choice (userdebug, androidboot.selinux=permissive), as in part 02 and
+# bb2droid. sepolicy/SELINUX.md lists the domains an enforcing build needs instead.
+
+on early-boot
+    # btlinux Bluetooth HAL (class hal, user bluetooth) writes the rfkill state of hci0; hci0 registered in the
+    # initrd (hci_uart), so its rfkill node exists already.
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-hw.sh bt-rfkill
+
+on post-fs-data
+    # Wi-Fi: the supplicant HAL's own folders (supplicant.cpp kStaIfaceConfPath), and the headless folder
+    # (root only: holds the headless supplicant file with the passphrase).
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    mkdir /data/vendor/wifi/passport 0700 root root
+    mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth
+    # Battery and charger: gauge driver, then the charger-present module; then a one-time plausibility check.
+    # The health HAL (class hal) starts at "boot", after this.
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-hw.sh power-modules
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-hw.sh battery-check
+    exec u:r:su:s0 bluetooth bluetooth -- /system/bin/sh /vendor/bin/passport-bt-addr.sh
+    # Headless Wi-Fi: reads passport-network/wifi.txt from the FAT partition (mounted by part 02 at post-fs).
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-net.sh prepare
+
+# netd flushes every ip rule when it starts (RouteController::Init), so the headless rules go in after it runs.
+on property:vendor.passport.net.state=ready && property:init.svc.netd=running
+    start passport-wifi
+
+# Hand-over to the framework's Wi-Fi once Android has booted. handover=headless never matches here.
+on property:sys.boot_completed=1 && property:vendor.passport.net.handover=framework && property:vendor.passport.net.state=ready
+    stop passport-wifi
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-net.sh handover
+
+service passport-wifi /system/bin/sh /vendor/bin/passport-net.sh run
+    user root
+    group root wifi inet net_admin net_raw
+    seclabel u:r:su:s0
+    disabled
+    oneshot

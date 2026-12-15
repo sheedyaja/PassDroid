@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+/vendor/bin/passport-keysd                 u:object_r:passport_input_exec:s0
+/vendor/bin/passport-touchpadd             u:object_r:passport_input_exec:s0
+/vendor/bin/passport-touchpadd-start\.sh   u:object_r:passport_input_exec:s0
+/data/vendor/passport(/.*)?                u:object_r:passport_input_data_file:s0

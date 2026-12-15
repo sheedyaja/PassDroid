@@ -1,0 +1,19 @@
+GPU: add the 578 MHz OPP (memory bandwidth vote only) that every live Android dtb has carried since 2026-12-11.
+SPDX-License-Identifier: GPL-2.0 (the patched files are upstream's GPL-2.0 dts)
+Applied by mk-dtb-android.sh to its copy of upstream launcher/dts (patch -p1); upstream stays read-only.
+
+--- a/launcher/dts/passport-gpu.dtsi
++++ b/launcher/dts/passport-gpu.dtsi
+@@ -55,3 +55,12 @@
+ &gpu_opp_table {
+ 	/delete-node/ opp-320000000;
+ };
++
++/* Android (passport-android): add the 578 MHz point after all. It only raises the memory bandwidth vote (see
++ * above); the Android launcher's median frame went from 117 to 65 ms with it (together with a cgroup fix). Ran
++ * live in every Android dtb since 2026-12-11 (safe.dtb, cool51.dtb). Cost: about 50 mA while the GPU is held on. */
++&gpu_opp_table {
++	opp-578000000 {
++		opp-hz = /bits/ 64 <578000000>;
++	};
++};

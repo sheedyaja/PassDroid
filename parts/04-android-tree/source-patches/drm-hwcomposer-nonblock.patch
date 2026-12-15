@@ -1,0 +1,200 @@
+# external/drm_hwcomposer: do not hold SurfaceFlinger until the panel has the whole picture; report the real refresh rate; deliver 2.4 vsync.
+diff --git a/DrmHwcTwo.cpp b/DrmHwcTwo.cpp
+index 02667cf..2bb900a 100644
+--- a/DrmHwcTwo.cpp
++++ b/DrmHwcTwo.cpp
+@@ -203,6 +203,15 @@ HWC2::Error DrmHwcTwo::RegisterCallback(int32_t descriptor,
+         d.second.RegisterVsyncCallback(data, function);
+       break;
+     }
++#if PLATFORM_SDK_VERSION > 29
++    // Passport: composer 2.4 only listens to this one.
++    case HWC2::Callback::Vsync_2_4: {
++      for (std::pair<const hwc2_display_t, DrmHwcTwo::HwcDisplay> &d :
++           displays_)
++        d.second.RegisterVsync24Callback(data, function);
++      break;
++    }
++#endif
+     default:
+       break;
+   }
+@@ -302,6 +311,14 @@ void DrmHwcTwo::HwcDisplay::RegisterVsyncCallback(
+   vsync_worker_.RegisterClientCallback(data, func);
+ }
+ 
++#if PLATFORM_SDK_VERSION > 29
++void DrmHwcTwo::HwcDisplay::RegisterVsync24Callback(
++    hwc2_callback_data_t data, hwc2_function_pointer_t func) {
++  supported(__func__);
++  vsync_worker_.RegisterClientCallback24(data, func);
++}
++#endif
++
+ void DrmHwcTwo::HwcDisplay::RegisterRefreshCallback(
+     hwc2_callback_data_t data, hwc2_function_pointer_t func) {
+   supported(__func__);
+diff --git a/DrmHwcTwo.h b/DrmHwcTwo.h
+index 111c664..9a31c6d 100644
+--- a/DrmHwcTwo.h
++++ b/DrmHwcTwo.h
+@@ -153,6 +153,8 @@ class DrmHwcTwo : public hwc2_device_t {
+     HwcDisplay(const HwcDisplay &) = delete;
+     HWC2::Error Init(std::vector<DrmPlane *> *planes);
+ 
++    void RegisterVsync24Callback(hwc2_callback_data_t data,
++                                 hwc2_function_pointer_t func);
+     void RegisterVsyncCallback(hwc2_callback_data_t data,
+                                hwc2_function_pointer_t func);
+     void RegisterRefreshCallback(hwc2_callback_data_t data,
+diff --git a/compositor/DrmDisplayCompositor.cpp b/compositor/DrmDisplayCompositor.cpp
+index a1fe50f..31bee10 100644
+--- a/compositor/DrmDisplayCompositor.cpp
++++ b/compositor/DrmDisplayCompositor.cpp
+@@ -19,7 +19,9 @@
+ 
+ #include "DrmDisplayCompositor.h"
+ 
++#include <cutils/properties.h>
+ #include <drm/drm_mode.h>
++#include <fcntl.h>
+ #include <pthread.h>
+ #include <sched.h>
+ #include <sync/sync.h>
+@@ -507,7 +509,22 @@ int DrmDisplayCompositor::CommitFrame(DrmDisplayComposition *display_comp,
+     if (test_only)
+       flags |= DRM_MODE_ATOMIC_TEST_ONLY;
+ 
++    // Passport: a blocking commit holds SurfaceFlinger until the panel has the
++    // whole picture, which caps the phone at every second refresh. Wait only
++    // for the previous picture, then let the kernel finish this one.
++    static const bool nonblock = property_get_bool("vendor.hwc.drm.nonblock",
++                                                   true);
++    if (nonblock && !test_only && !mode_.needs_modeset) {
++      if (prev_out_fence_.Get() >= 0)
++        sync_wait(prev_out_fence_.Get(), 200);
++      flags |= DRM_MODE_ATOMIC_NONBLOCK;
++    }
++
+     ret = drmModeAtomicCommit(drm->fd(), pset, flags, drm);
++    if (ret == -EBUSY && (flags & DRM_MODE_ATOMIC_NONBLOCK)) {
++      flags &= ~DRM_MODE_ATOMIC_NONBLOCK;
++      ret = drmModeAtomicCommit(drm->fd(), pset, flags, drm);
++    }
+     if (ret) {
+       if (!test_only)
+         ALOGE("Failed to commit pset ret=%d\n", ret);
+@@ -541,6 +558,11 @@ int DrmDisplayCompositor::CommitFrame(DrmDisplayComposition *display_comp,
+ 
+   if (crtc->out_fence_ptr_property().id()) {
+     display_comp->out_fence_ = UniqueFd((int)out_fences[crtc->pipe()]);
++    if (!test_only)
++      prev_out_fence_ = UniqueFd(
++          display_comp->out_fence_.Get() >= 0
++              ? fcntl(display_comp->out_fence_.Get(), F_DUPFD_CLOEXEC, 0)
++              : -1);
+   }
+ 
+   return ret;
+diff --git a/compositor/DrmDisplayCompositor.h b/compositor/DrmDisplayCompositor.h
+index c0eed0c..e2fbe78 100644
+--- a/compositor/DrmDisplayCompositor.h
++++ b/compositor/DrmDisplayCompositor.h
+@@ -135,6 +135,7 @@ class DrmDisplayCompositor {
+   mutable uint64_t dump_frames_composited_;
+   mutable uint64_t dump_last_timestamp_ns_;
+   VSyncWorker vsync_worker_;
++  UniqueFd prev_out_fence_;
+   int64_t flatten_countdown_;
+   std::unique_ptr<Planner> planner_;
+ 
+diff --git a/drm/DrmMode.cpp b/drm/DrmMode.cpp
+index dd25758..07e46b8 100644
+--- a/drm/DrmMode.cpp
++++ b/drm/DrmMode.cpp
+@@ -18,6 +18,8 @@
+ 
+ #include <cstring>
+ 
++#include <cutils/properties.h>
++
+ #include "DrmDevice.h"
+ 
+ namespace android {
+@@ -120,8 +122,12 @@ uint32_t DrmMode::v_scan() const {
+ }
+ 
+ float DrmMode::v_refresh() const {
+-  // Always recalculate refresh to report correct float rate
+-  return clock_ / (float)(v_total_ * h_total_) * 1000.0F;
++  // Passport: the panel's mode clock is a guess that works out to 63 Hz, but
++  // the panel refreshes itself at 59.56 Hz (measured). SurfaceFlinger never
++  // accepts its vsync samples when the two differ, and then mistimes frames.
++  static const float refresh =
++      property_get_int32("vendor.hwc.drm.refresh_millihz", 59560) / 1000.0F;
++  return refresh;
+ }
+ 
+ uint32_t DrmMode::flags() const {
+diff --git a/drm/VSyncWorker.cpp b/drm/VSyncWorker.cpp
+index 25eeeab..73ca371 100644
+--- a/drm/VSyncWorker.cpp
++++ b/drm/VSyncWorker.cpp
+@@ -58,6 +58,16 @@ void VSyncWorker::RegisterClientCallback(hwc2_callback_data_t data,
+   Unlock();
+ }
+ 
++#if PLATFORM_SDK_VERSION > 29
++void VSyncWorker::RegisterClientCallback24(hwc2_callback_data_t data,
++                                           hwc2_function_pointer_t hook) {
++  Lock();
++  vsync24_callback_data_ = data;
++  vsync24_callback_hook_ = (HWC2_PFN_VSYNC_2_4)hook;
++  Unlock();
++}
++#endif
++
+ void VSyncWorker::VSyncControl(bool enabled) {
+   Lock();
+   enabled_ = enabled;
+@@ -169,6 +179,14 @@ void VSyncWorker::Routine() {
+     callback->Callback(display, timestamp);
+ 
+   Lock();
++#if PLATFORM_SDK_VERSION > 29
++  if (enabled_ && vsync24_callback_hook_ && vsync24_callback_data_) {
++    DrmConnector *conn = drm_->GetConnectorForDisplay(display);
++    float refresh = conn ? conn->active_mode().v_refresh() : 60.0F;
++    vsync24_callback_hook_(vsync24_callback_data_, display, timestamp,
++                           (hwc2_vsync_period_t)(kOneSecondNs / refresh));
++  } else
++#endif
+   if (enabled_ && vsync_callback_hook_ && vsync_callback_data_)
+     vsync_callback_hook_(vsync_callback_data_, display, timestamp);
+   Unlock();
+diff --git a/drm/VSyncWorker.h b/drm/VSyncWorker.h
+index b43918c..ae506ee 100644
+--- a/drm/VSyncWorker.h
++++ b/drm/VSyncWorker.h
+@@ -43,6 +43,10 @@ class VSyncWorker : public Worker {
+ 
+   int Init(DrmDevice *drm, int display);
+   void RegisterCallback(std::shared_ptr<VsyncCallback> callback);
++#if PLATFORM_SDK_VERSION > 29
++  void RegisterClientCallback24(hwc2_callback_data_t data,
++                                hwc2_function_pointer_t hook);
++#endif
+   void RegisterClientCallback(hwc2_callback_data_t data,
+                               hwc2_function_pointer_t hook);
+ 
+@@ -68,6 +72,10 @@ class VSyncWorker : public Worker {
+ 
+   hwc2_callback_data_t vsync_callback_data_ = NULL;
+   HWC2_PFN_VSYNC vsync_callback_hook_ = NULL;
++#if PLATFORM_SDK_VERSION > 29
++  hwc2_callback_data_t vsync24_callback_data_ = nullptr;
++  HWC2_PFN_VSYNC_2_4 vsync24_callback_hook_ = nullptr;
++#endif
+ };
+ }  // namespace android
+ 

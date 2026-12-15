@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!-- DRAFT 2026-12-12 (parts/08-audio/next). REFERENCE ONLY, NOT INSTALLED.
+     1) "routing" paths: the only mixer controls our card has today (q6routing). The HAL sets these itself.
+     2) "asoc" paths: for a later full WCD9320 ASoC codec driver (z3ntu / xperia-sirius port), from the BBAndroids
+        Passport mixer_paths.xml (ref-wseries/dev/audio), with every gain LOWERED for first tests:
+        LINEOUT 0 (ROM 16), RX digital 64 = -20 dB (ROM 84 = 0 dB), EAR PA NEG_12_DB (ROM POS_6_DB).
+        Raise only with the user's OK, and never the line outs above BB10's own level (register 0x24). -->
+<mixer>
+    <!-- 1) routing: present on the phone now (mixls, boot 31) -->
+    <path name="routing-speaker">
+        <ctl name="SLIMBUS_0_RX Audio Mixer MultiMedia1" value="1" />
+    </path>
+    <path name="routing-mic">
+        <!-- needs next/passport-snd.c + next/apr.dts (MultiMedia2) -->
+        <ctl name="MultiMedia2 Mixer SLIMBUS_0_TX" value="1" />
+    </path>
+    <path name="routing-voice-call">
+        <!-- needs a q6voice port (msm8916-mainline q6voice/q6mvm/q6cvs/q6cvp); controls do not exist yet -->
+        <ctl name="SLIM_0_RX_Voice Mixer CSVoice" value="1" />
+        <ctl name="Voice_Tx Mixer SLIM_0_TX_Voice" value="1" />
+    </path>
+
+    <!-- 2) asoc: WCD9320 codec controls (Passport wiring) -->
+    <path name="speaker">
+        <ctl name="SLIM RX1 MUX" value="AIF1_PB" />
+        <ctl name="SLIM RX2 MUX" value="AIF1_PB" />
+        <ctl name="SLIM_0_RX Channels" value="Two" />
+        <ctl name="RX3 MIX1 INP1" value="RX1" />
+        <ctl name="RX5 MIX1 INP1" value="RX2" />
+        <ctl name="RDAC5 MUX" value="DEM3_INV" />
+        <ctl name="RDAC7 MUX" value="DEM5_INV" />
+        <ctl name="COMP2 Switch" value="0" />
+        <ctl name="LINEOUT1 Volume" value="0" />
+        <ctl name="LINEOUT2 Volume" value="0" />
+        <ctl name="LINEOUT3 Volume" value="0" />
+        <ctl name="LINEOUT4 Volume" value="0" />
+        <ctl name="RX3 Digital Volume" value="64" />
+        <ctl name="RX5 Digital Volume" value="64" />
+        <!-- amplifier: TLMM GPIO 96 enable, GPIO 103 = 5 V boost (machine driver, not a mixer control) -->
+    </path>
+    <path name="handset">
+        <!-- earpiece: WCD9320 EAR PA, no external amplifier -->
+        <ctl name="SLIM RX1 MUX" value="AIF1_PB" />
+        <ctl name="SLIM_0_RX Channels" value="One" />
+        <ctl name="RX1 MIX1 INP1" value="RX1" />
+        <ctl name="CLASS_H_DSM MUX" value="DSM_HPHL_RX1" />
+        <ctl name="RX1 Digital Volume" value="54" />
+        <ctl name="EAR PA Gain" value="NEG_12_DB" />
+        <ctl name="DAC1 Switch" value="1" />
+    </path>
+    <path name="handset-mic">
+        <!-- AMIC4 on MIC BIAS1 (CFILT1 2.0 V, external cap) -->
+        <ctl name="AIF1_CAP Mixer SLIM TX7" value="1" />
+        <ctl name="SLIM TX7 MUX" value="DEC3" />
+        <ctl name="DEC3 MUX" value="ADC4" />
+        <ctl name="SLIM_0_TX Channels" value="One" />
+        <ctl name="ADC4 Volume" value="19" />
+    </path>
+    <path name="speaker-mic">
+        <!-- second microphone: AMIC5 on MIC BIAS3 (CFILT3 2.0 V) -> ADC5 -> DEC2 -> SLIM TX9 -->
+        <ctl name="AIF1_CAP Mixer SLIM TX9" value="1" />
+        <ctl name="SLIM TX9 MUX" value="DEC2" />
+        <ctl name="DEC2 MUX" value="ADC5" />
+        <ctl name="SLIM_0_TX Channels" value="One" />
+        <ctl name="ADC5 Volume" value="19" />
+    </path>
+</mixer>

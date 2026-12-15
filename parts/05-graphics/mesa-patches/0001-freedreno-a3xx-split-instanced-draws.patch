@@ -1,0 +1,204 @@
+Subject: [PATCH] freedreno/a3xx: split instanced draws over 256 instances
+
+a3xx draws with more than 256 instances are truncated: CP_DRAW_INDX
+carries (instance count - 1) as an 8-bit field, so a draw of n instances
+silently draws only ((n - 1) % 256) + 1 of them.  Anything batching
+instanced geometry above 256 instances per draw (for example WebRender,
+which batches up to 8192) loses everything past the first 256.
+
+Fix it in draw_impl(): when a draw needs more than 256
+instances, split it into chunks of at most 256.  The chunk size is the
+largest multiple of the LCM of all instanced attribute divisors that
+fits in 256, so every chunk starts on a whole element of every instanced
+attribute.  Each chunk after the first re-emits the vertex buffers with
+the instanced elements' fetch addresses offset to the chunk's first
+instance, and programs VFD_INSTANCEID_OFFSET to the chunk's first
+instance so gl_InstanceID continues.  Both are needed: instanced
+attribute fetch does not follow VFD_INSTANCEID_OFFSET, and
+VFD_INSTANCEID_OFFSET alone does not move the fetch address.  Vertex
+fetch state is restored after the last chunk, since the next draw may
+not re-emit it.
+
+Draws with a combined divisor LCM above 256 cannot be split and still
+draw (truncated) as before; this is unchanged behaviour.
+
+Tested on an Adreno 330 (FD330) with a test drawing N instanced points
+and counting lit pixels, N in {1, 200, 255, 256, 257, 300, 512, 1000,
+8192}, in four modes (divisor-1
+attribute, gl_InstanceID, glDrawElementsInstanced, and instanced +
+per-vertex attribute mixed): stock draws ((N-1)%256)+1 everywhere;
+with the patch N draws N in every mode, and Firefox WebRender renders
+full pages where it previously rendered blank tiles.
+
+---
+--- a/src/gallium/drivers/freedreno/a3xx/fd3_draw.c
++++ b/src/gallium/drivers/freedreno/a3xx/fd3_draw.c
+@@ -33,21 +33,52 @@
+    return (uint32_t)ret;
+ }
+ 
+-static void
+-draw_impl(struct fd_context *ctx, struct fd_ringbuffer *ring,
+-          struct fd3_emit *emit, unsigned index_offset) assert_dt
+-{
+-   const struct pipe_draw_info *info = emit->info;
+-   enum pc_di_primtype primtype = ctx->screen->primtypes[info->mode];
++/* a3xx: CP_DRAW_INDX carries (instance count - 1) in an 8-bit field
++ * (fd_draw() takes uint8_t instances, packed by DRAW()), so a draw of
++ * n > 256 instances silently draws only ((n - 1) % 256) + 1 of them.
++ * Split such draws into chunks of at most 256 instances.  Each chunk
++ * after the first re-emits the vertex buffers with the instanced
++ * elements offset to the chunk's first instance, and programs
++ * VFD_INSTANCEID_OFFSET so gl_InstanceID continues from it.  Both are
++ * needed: the instanced attribute fetch does not follow
++ * VFD_INSTANCEID_OFFSET.
++ */
++#define FD3_MAX_INSTANCES 256
+ 
+-   fd3_emit_state(ctx, ring, emit);
++static unsigned
++gcd_u(unsigned a, unsigned b)
++{
++   while (b) {
++      unsigned t = a % b;
++      a = b;
++      b = t;
++   }
++   return a;
++}
+ 
+-   if ((ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_PROG) ||
+-       (emit->dirty & (FD_DIRTY_VTXBUF | FD_DIRTY_VTXSTATE)))
+-      fd3_emit_vertex_bufs(ring, emit);
++/* chunk size: a multiple of every instance divisor, so that each chunk
++ * starts on a whole element of every instanced attribute; 0 = cannot
++ * split
++ */
++static unsigned
++inst_chunk(const struct fd_vertex_state *vtx)
++{
++   unsigned l = 1;
++   for (unsigned i = 0; i < vtx->vtx->num_elements; i++) {
++      unsigned d = vtx->vtx->pipe[i].instance_divisor;
++      if (d > 1)
++         l = l / gcd_u(l, d) * d;
++      if (l > FD3_MAX_INSTANCES)
++         return 0;
++   }
++   return FD3_MAX_INSTANCES / l * l;
++}
+ 
+-   OUT_PKT0(ring, REG_A3XX_PC_VERTEX_REUSE_BLOCK_CNTL, 1);
+-   OUT_RING(ring, 0x0000000b); /* PC_VERTEX_REUSE_BLOCK_CNTL */
++static void
++emit_vfd_index(struct fd_ringbuffer *ring, struct fd3_emit *emit,
++               uint32_t instanceid_offset)
++{
++   const struct pipe_draw_info *info = emit->info;
+ 
+    OUT_PKT0(ring, REG_A3XX_VFD_INDEX_MIN, 4);
+    OUT_RING(ring, info->index_bounds_valid
+@@ -58,9 +89,34 @@
+                      ? add_sat(info->max_index,
+                                info->index_size ? emit->draw->index_bias : 0)
+                      : ~0);              /* VFD_INDEX_MAX */
+-   OUT_RING(ring, info->start_instance); /* VFD_INSTANCEID_OFFSET */
++   OUT_RING(ring, instanceid_offset);    /* VFD_INSTANCEID_OFFSET */
+    OUT_RING(ring, info->index_size ? emit->draw->index_bias
+                                    : emit->draw->start); /* VFD_INDEX_OFFSET */
++}
++
++static void
++draw_impl(struct fd_context *ctx, struct fd_ringbuffer *ring,
++          struct fd3_emit *emit, unsigned index_offset) assert_dt
++{
++   const struct pipe_draw_info *info = emit->info;
++   enum pc_di_primtype primtype = ctx->screen->primtypes[info->mode];
++   enum pc_di_vis_cull_mode vis =
++      emit->binning_pass ? IGNORE_VISIBILITY : USE_VISIBILITY;
++   unsigned chunk = 0;
++
++   if (info->instance_count > FD3_MAX_INSTANCES)
++      chunk = inst_chunk(emit->vtx);
++
++   fd3_emit_state(ctx, ring, emit);
++
++   emit->inst_base = 0;
++   emit->inst_vb_offset = false;
++   if ((ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_PROG) ||
++       (emit->dirty & (FD_DIRTY_VTXBUF | FD_DIRTY_VTXSTATE)))
++      fd3_emit_vertex_bufs(ring, emit);
++
++   OUT_PKT0(ring, REG_A3XX_PC_VERTEX_REUSE_BLOCK_CNTL, 1);
++   OUT_RING(ring, 0x0000000b); /* PC_VERTEX_REUSE_BLOCK_CNTL */
+ 
+    OUT_PKT0(ring, REG_A3XX_PC_RESTART_INDEX, 1);
+    OUT_RING(ring, info->primitive_restart ? /* PC_RESTART_INDEX */
+@@ -72,9 +128,35 @@
+        fd3_emit_get_vp(emit)->writes_psize && (info->mode == MESA_PRIM_POINTS))
+       primtype = DI_PT_POINTLIST_PSIZE;
+ 
+-   fd_draw_emit(ctx->batch, ring, primtype,
+-                emit->binning_pass ? IGNORE_VISIBILITY : USE_VISIBILITY, info,
+-                emit->draw, index_offset);
++   if (!chunk) {
++      emit_vfd_index(ring, emit, info->start_instance);
++      fd_draw_emit(ctx->batch, ring, primtype, vis, info, emit->draw,
++                   index_offset);
++      return;
++   }
++
++   struct pipe_draw_info ci = *info;
++   bool vb_moved = false;
++   for (unsigned base = 0; base < info->instance_count; base += chunk) {
++      ci.instance_count = MIN2(chunk, info->instance_count - base);
++      if (base) {
++         emit->inst_base = base;
++         emit->inst_vb_offset = true;
++         fd3_emit_vertex_bufs(ring, emit);
++         vb_moved = true;
++      }
++      emit_vfd_index(ring, emit, info->start_instance + base);
++      fd_draw_emit(ctx->batch, ring, primtype, vis, &ci, emit->draw,
++                   index_offset);
++   }
++
++   /* put the vertex fetch state back for the next draw, which may not
++    * re-emit it (it only does when VTXBUF/VTXSTATE are dirty):
++    */
++   emit->inst_base = 0;
++   emit->inst_vb_offset = false;
++   if (vb_moved)
++      fd3_emit_vertex_bufs(ring, emit);
+ }
+ 
+ static bool
+--- a/src/gallium/drivers/freedreno/a3xx/fd3_emit.c
++++ b/src/gallium/drivers/freedreno/a3xx/fd3_emit.c
+@@ -413,6 +413,12 @@
+                            (vtxcnt_regid != regid(63, 0));
+          bool isint = util_format_is_pure_integer(pfmt);
+          uint32_t off = vb->buffer_offset + elem->src_offset;
++         /* later chunks of a split instanced draw start at instance
++          * inst_base:
++          */
++         if (emit->inst_vb_offset && elem->instance_divisor)
++            off += (emit->inst_base / elem->instance_divisor) *
++                   elem->src_stride;
+          uint32_t fs = util_format_get_blocksize(pfmt);
+ 
+          assert(fmt != VFMT_NONE);
+--- a/src/gallium/drivers/freedreno/a3xx/fd3_emit.h
++++ b/src/gallium/drivers/freedreno/a3xx/fd3_emit.h
+@@ -33,6 +33,11 @@
+    const struct pipe_draw_indirect_info *indirect;
+ 	const struct pipe_draw_start_count_bias *draw;
+    bool binning_pass;
++   /* instance split (fd3_draw.c): first instance of the current chunk,
++    * and whether instanced vertex buffers are offset to it
++    */
++   uint32_t inst_base;
++   bool inst_vb_offset;
+    struct ir3_cache_key key;
+    enum fd_dirty_3d_state dirty;
+ 

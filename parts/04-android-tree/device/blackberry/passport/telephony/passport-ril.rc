@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Passport telephony (part 12). passport-qmux adopts the QMUX channels BB10 left open (it writes nothing at load);
+# allow_mode=1 lets passport-radio switch the radio online (not kept by the modem); allow_wds=1 lets libq20-ril start
+# the data call. passport-bamdmux carries the data (rmnet0, BAM-DMUX channel 0) as BB10 uses it: open_cmd=4
+# (OPEN_NO_A2_PC) opens the downlink (parts/12-volte/DATA-PATH.md runs 7-9). rmnet0 is IPv4 only (libq20-ril asks
+# for IPv4). Then AOSP rild loads libq20-ril.
+on post-fs-data
+    insmod /vendor/lib/modules/passport-qmux.ko allow_mode=1 allow_wds=1
+    insmod /vendor/lib/modules/passport-bamdmux.ko attach=1 assume_open=1 power_test=1 open_cmd=4
+    write /proc/sys/net/ipv6/conf/rmnet0/disable_ipv6 1
+    start vendor.passport-radio
+
+service vendor.passport-radio /vendor/bin/passport-radio online
+    user radio
+    group radio
+    oneshot
+    disabled

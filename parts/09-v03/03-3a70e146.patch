@@ -1,0 +1,222 @@
+From 3a70e146447ec9aa02ab4afb07457ee51ce06dd0 Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:38 -0800
+Subject: [PATCH] drm/msm: a3xx: power-cycle the GPU in recovery, per-submit
+ GPU stats and the real busy counter; GPU clocks on before the OPP rate is set
+
+---
+ drivers/gpu/drm/msm/adreno/a3xx_gpu.c | 83 ++++++++++++++++++++++++++-
+ drivers/gpu/drm/msm/msm_gpu.c         | 34 ++++++++++-
+ 2 files changed, 112 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+index cbf63e2a0..12e107873 100644
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+@@ -6,9 +6,13 @@
+  * Copyright (c) 2014 The Linux Foundation. All rights reserved.
+  */
+ 
++#include <linux/debugfs.h>
++#include <linux/delay.h>
+ #include <linux/pm_domain.h>
+ #include <linux/pm_runtime.h>
+ 
++#include <drm/drm_file.h>
++
+ #include "a3xx_gpu.h"
+ 
+ #define A3XX_INT0_MASK \
+@@ -36,7 +40,16 @@ static bool a3xx_idle(struct msm_gpu *gpu);
+ static void a3xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
+ {
+ 	struct msm_ringbuffer *ring = submit->ring;
+-	unsigned int i;
++	unsigned int i, index = submit->seqno % MSM_GPU_SUBMIT_STATS_COUNT;
++
++	/* Snapshot the CP cycle counter (selected to CP_ALWAYS_COUNT in
++	 * a3xx_hw_init) at the start and end of the submit so retire_submit()
++	 * can report per-submit cycles.  a3xx has no always-on counter, so
++	 * retire_submit() derives elapsed time from these cycles.
++	 */
++	OUT_PKT3(ring, CP_REG_TO_MEM, 2);
++	OUT_RING(ring, REG_A3XX_RBBM_PERFCTR_CP_0_LO);
++	OUT_RING(ring, rbmemptr_stats(ring, index, cpcycles_start));
+ 
+ 	for (i = 0; i < submit->nr_cmds; i++) {
+ 		switch (submit->cmd[i].type) {
+@@ -71,6 +84,13 @@ static void a3xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
+ 	OUT_PKT3(ring, CP_WAIT_FOR_IDLE, 1);
+ 	OUT_RING(ring, 0x00000000);
+ 
++	/* Snapshot the end CP cycle count before the fence write triggers
++	 * retirement (same ordering as a6xx_submit):
++	 */
++	OUT_PKT3(ring, CP_REG_TO_MEM, 2);
++	OUT_RING(ring, REG_A3XX_RBBM_PERFCTR_CP_0_LO);
++	OUT_RING(ring, rbmemptr_stats(ring, index, cpcycles_end));
++
+ 	/* BIT(31) of CACHE_FLUSH_TS triggers CACHE_FLUSH_TS IRQ from GPU */
+ 	OUT_PKT3(ring, CP_EVENT_WRITE, 3);
+ 	OUT_RING(ring, CACHE_FLUSH_TS | CP_EVENT_WRITE_0_IRQ);
+@@ -284,6 +304,12 @@ static int a3xx_hw_init(struct msm_gpu *gpu)
+ 	/* Turn on performance counters: */
+ 	gpu_write(gpu, REG_A3XX_RBBM_PERFCTR_CTL, 0x01);
+ 
++	/* Select CP_ALWAYS_COUNT for the CP cycle counter, so a3xx_submit
++	 * can snapshot RBBM_PERFCTR_CP_0 into the per-submit stats with
++	 * CP_REG_TO_MEM (the a4xx analogue is CP_PERFCTR_CP_SEL_0):
++	 */
++	gpu_write(gpu, REG_A3XX_CP_PERFCOUNTER_SELECT, CP_ALWAYS_COUNT);
++
+ 	gpu_write(gpu, REG_A3XX_RBBM_INT_0_MASK, A3XX_INT0_MASK);
+ 
+ 	ret = adreno_hw_init(gpu);
+@@ -566,12 +592,59 @@ static u64 a3xx_gpu_busy(struct msm_gpu *gpu, unsigned long *out_sample_rate)
+ {
+ 	u64 busy_cycles;
+ 
+-	busy_cycles = gpu_read64(gpu, REG_A3XX_RBBM_PERFCTR_RBBM_1_LO);
++	/* RBBM_PERFCTR_PWR_1 is the GPU-busy counter, enabled by the
++	 * RBBM_RBBM_CTL power-counter enable bits (0x00030000 in
++	 * a3xx_hw_init), matching downstream kgsl a3xx_busy_cycles().
++	 * The RBBM_PERFCTR_RBBM_* counters are only driven when a countable
++	 * is selected via RBBM_PERFCOUNTER*_SELECT, which we never do, so
++	 * reading RBBM_1 always returned 0.
++	 */
++	busy_cycles = gpu_read64(gpu, REG_A3XX_RBBM_PERFCTR_PWR_1_LO);
+ 	*out_sample_rate = clk_get_rate(gpu->core_clk);
+ 
+ 	return busy_cycles;
+ }
+ 
++#ifdef CONFIG_DEBUG_FS
++/*
++ * debugfs gpu_clock: the real GPU core clock. RBBM_PERFCTR_PWR_1 counts core
++ * clock cycles (enabled in a3xx_hw_init); sampled over 100 ms it gives the
++ * clock the GPU is actually running at, which the clk framework cannot know
++ * when something else (the RPM) can also move it. Reads "suspended" instead of
++ * waking the GPU, so read it while the GPU is busy.
++ */
++static int a3xx_gpu_clock_show(struct seq_file *m, void *unused)
++{
++	struct msm_gpu *gpu = m->private;
++	struct device *dev = &gpu->pdev->dev;
++	u32 c0, c1;
++
++	if (pm_runtime_get_if_in_use(dev) <= 0) {
++		seq_puts(m, "suspended\n");
++		return 0;
++	}
++
++	c0 = gpu_read(gpu, REG_A3XX_RBBM_PERFCTR_PWR_1_LO);
++	msleep(100);
++	c1 = gpu_read(gpu, REG_A3XX_RBBM_PERFCTR_PWR_1_LO);
++	pm_runtime_put(dev);
++
++	seq_printf(m, "measured_mhz=%u clk_rate_hz=%lu\n", (c1 - c0) / 100000,
++		   clk_get_rate(gpu->core_clk));
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(a3xx_gpu_clock);
++
++static void a3xx_debugfs_init(struct msm_gpu *gpu, struct drm_minor *minor)
++{
++	if (!minor)
++		return;
++
++	debugfs_create_file("gpu_clock", 0444, minor->debugfs_root, gpu,
++			    &a3xx_gpu_clock_fops);
++}
++#endif
++
+ static int a3xx_vbif_halt(struct msm_gpu *gpu)
+ {
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+@@ -692,6 +765,9 @@ static struct msm_gpu *a3xx_gpu_init(struct drm_device *dev)
+ 	 * Set the ICC path to maximum speed for now by multiplying the fastest
+ 	 * frequency by the bus width (8). We'll want to scale this later on to
+ 	 * improve battery life.
++	 *
++	 * Passport: the core clock itself is the apps-side GFX3D RCG in
++	 * mmcc-msm8974.c; the RPM gfx3d request alone did not move it.
+ 	 */
+ 	icc_set_bw(icc_path, 0, Bps_to_icc(gpu->fast_rate) * 8);
+ 	icc_set_bw(ocmem_icc_path, 0, Bps_to_icc(gpu->fast_rate) * 8);
+@@ -719,6 +795,9 @@ const struct adreno_gpu_funcs a3xx_gpu_funcs = {
+ 		.destroy = a3xx_destroy,
+ #if defined(CONFIG_DEBUG_FS) || defined(CONFIG_DEV_COREDUMP)
+ 		.show = adreno_show,
++#endif
++#ifdef CONFIG_DEBUG_FS
++		.debugfs_init = a3xx_debugfs_init,
+ #endif
+ 		.gpu_busy = a3xx_gpu_busy,
+ 		.gpu_state_get = a3xx_gpu_state_get,
+diff --git a/drivers/gpu/drm/msm/msm_gpu.c b/drivers/gpu/drm/msm/msm_gpu.c
+index 0c2c35636..6c99b629e 100644
+--- a/drivers/gpu/drm/msm/msm_gpu.c
++++ b/drivers/gpu/drm/msm/msm_gpu.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "drm/drm_drv.h"
++#include "adreno/adreno_gpu.h"
+ 
+ #include "msm_gpu.h"
+ #include "msm_gem.h"
+@@ -58,14 +59,25 @@ static int disable_pwrrail(struct msm_gpu *gpu)
+ 
+ static int enable_clk(struct msm_gpu *gpu)
+ {
+-	if (gpu->core_clk && gpu->fast_rate)
+-		dev_pm_opp_set_rate(&gpu->pdev->dev, gpu->fast_rate);
++	int ret;
++
++	ret = clk_bulk_prepare_enable(gpu->nr_clocks, gpu->grp_clks);
++	if (ret)
++		return ret;
++
++	if (gpu->core_clk && gpu->fast_rate) {
++		ret = dev_pm_opp_set_rate(&gpu->pdev->dev, gpu->fast_rate);
++		if (ret)
++			DRM_DEV_ERROR(&gpu->pdev->dev,
++				      "failed to set gpu rate to %u: %d\n",
++				      gpu->fast_rate, ret);
++	}
+ 
+ 	/* Set the RBBM timer rate to 19.2Mhz */
+ 	if (gpu->rbbmtimer_clk)
+ 		clk_set_rate(gpu->rbbmtimer_clk, 19200000);
+ 
+-	return clk_bulk_prepare_enable(gpu->nr_clocks, gpu->grp_clks);
++	return 0;
+ }
+ 
+ static int disable_clk(struct msm_gpu *gpu)
+@@ -704,6 +716,22 @@ static void retire_submit(struct msm_gpu *gpu, struct msm_ringbuffer *ring,
+ 
+ 	cycles = stats->cpcycles_end - stats->cpcycles_start;
+ 
++	/* a3xx has no always-on 19.2MHz counter; a3xx_submit only snapshots
++	 * the CP cycle counter, so derive elapsed time from the cycle count
++	 * and the current core clock rate.
++	 */
++	if (to_adreno_gpu(gpu)->info->family == ADRENO_3XX) {
++		u32 khz = clk_get_rate(gpu->core_clk) / 1000;
++
++		/* only the low 32 bits are snapshotted; they wrap every ~9.5 s at 450 MHz */
++		cycles = (u32)(stats->cpcycles_end - stats->cpcycles_start);
++		elapsed = 0;
++		if (khz) {
++			elapsed = cycles * 1000000;	/* cycles / kHz = ms; want ns */
++			do_div(elapsed, khz);
++		}
++	}
++
+ 	/* Calculate the clock frequency from the number of CP cycles */
+ 	if (elapsed) {
+ 		clock = cycles * 1000;
+-- 
+GitLab
+

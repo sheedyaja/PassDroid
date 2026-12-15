@@ -1,0 +1,22 @@
+Modem: protect GCC_MSS_CFG_AHB_CLK and GCC_MSS_Q6_BIMC_AXI_CLK (179, 180) from clk_disable_unused (parts/12-volte).
+SPDX-License-Identifier: GPL-2.0 (the patched files are upstream's GPL-2.0 dts)
+Applied by mk-dtb-android.sh to its copy of upstream launcher/dts (patch -p1); upstream stays read-only.
+
+--- a/launcher/dts/qcom-msm8974pro-blackberry-passport.dts
++++ b/launcher/dts/qcom-msm8974pro-blackberry-passport.dts
+@@ -641,6 +641,15 @@
+ };
+ #endif
+ 
++/* Modem clocks: BB10's modem keeps running across the hand-off only while its GCC config AHB clock and its
++ * Q6-to-DDR (BIMC AXI) clock stay on. No Linux driver claims them (the mss node is disabled), so
++ * clk_disable_unused turned them off a few seconds after boot and the modem stopped servicing SMD/QMI.
++ * protected-clocks: Linux never registers or disables these two; all other unused clocks still turn off.
++ * Tested live as cool51.dtb, boot 31: modem answers QMI (passport-android parts/12-volte/FINDINGS.md). */
++&gcc {
++	protected-clocks = <GCC_MSS_CFG_AHB_CLK>, <GCC_MSS_Q6_BIMC_AXI_CLK>;
++};
++
+ /* Krait HFPLLs, krait-cc, CPU clocks, OPPs, cpu cooling maps. */
+ #include "krait-8974.dtsi"
+ 

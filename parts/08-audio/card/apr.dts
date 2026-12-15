@@ -1,0 +1,33 @@
+/dts-v1/;
+/ {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	apr {
+		compatible = "qcom,apr-v2";
+		qcom,smd-channels = "apr_audio_svc";
+		qcom,domain = <4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		service@3 { compatible = "qcom,q6core"; reg = <3>; };
+		service@4 {
+			compatible = "qcom,q6afe"; reg = <4>;
+			dais {
+				compatible = "qcom,q6afe-dais";
+				#address-cells = <1>; #size-cells = <0>; #sound-dai-cells = <1>;
+				dai@2 { reg = <2>; };
+			};
+		};
+		service@7 {
+			compatible = "qcom,q6asm"; reg = <7>;
+			dais {
+				compatible = "qcom,q6asm-dais";
+				#address-cells = <1>; #size-cells = <0>; #sound-dai-cells = <1>;
+				dai@0 { reg = <0>; };
+			};
+		};
+		service@8 {
+			compatible = "qcom,q6adm"; reg = <8>;
+			routing { compatible = "qcom,q6adm-routing"; #sound-dai-cells = <0>; };
+		};
+	};
+};

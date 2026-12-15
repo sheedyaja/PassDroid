@@ -1,0 +1,46 @@
+From 9744b39e84903746ec281c23f03883e35afa06e7 Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:39 -0800
+Subject: [PATCH] cpuidle: qcom-spm: suppress RCU stall reports during a
+ Passport system sleep
+
+---
+ drivers/cpuidle/cpuidle-qcom-spm.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/cpuidle/cpuidle-qcom-spm.c b/drivers/cpuidle/cpuidle-qcom-spm.c
+index 902b91b3e..0a4c290ef 100644
+--- a/drivers/cpuidle/cpuidle-qcom-spm.c
++++ b/drivers/cpuidle/cpuidle-qcom-spm.c
+@@ -202,6 +202,8 @@ static bool __init qcom_spm_find_any_cpu(void)
+ 	return false;
+ }
+ 
++extern int rcu_cpu_stall_suppress;	/* kernel/rcu/update.c, exported, no public header */
++
+ /*
+  * dt_idle_states.c makes every DT idle state an enter_s2idle state too, so a
+  * core that enters the SPC state during suspend-to-idle has its tick frozen
+@@ -218,6 +220,19 @@ static int spm_cpu0_pm_notify(struct notifier_block *nb, unsigned long action, v
+ 	if (!dev || (action != PM_SUSPEND_PREPARE && action != PM_POST_SUSPEND))
+ 		return NOTIFY_DONE;
+ 
++	/*
++	 * Because CPU0 never freezes its tick, timekeeping keeps running during a system sleep
++	 * while the ticks of CPUs 1-3 are shut down, so a timer armed on one of them (the RCU
++	 * grace-period kthread's fqs wait) never fires and CPU0 reports a false stall after
++	 * rcu_cpu_stall_timeout. Silence the stall detector for the length of the sleep, unless
++	 * somebody else already did.
++	 */
++	if (action == PM_SUSPEND_PREPARE && !rcu_cpu_stall_suppress) {
++		rcu_cpu_stall_suppress = 4;
++	} else if (action == PM_POST_SUSPEND && rcu_cpu_stall_suppress == 4) {
++		rcu_cpu_stall_suppress = 0;
++	}
++
+ 	for (i = 1; i < CPUIDLE_STATE_MAX; i++) {
+ 		if (action == PM_SUSPEND_PREPARE)
+ 			dev->states_usage[i].disable |= CPUIDLE_STATE_DISABLED_BY_DRIVER;
+-- 
+GitLab
+

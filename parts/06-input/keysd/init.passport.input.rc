@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport input. Installed with passport-keysd (Android.bp init_rc) into /vendor/etc/init/.
+#
+# Order: boot completes -> passport-input-modules.sh loads the keypad and rmi4 drivers with upstream's late timing
+# -> vendor.passport.input.ready=1 -> the two daemons start.
+#   passport-keysd grabs "qcom-spmi-keypad" and types through the uinput keyboard "passport-keys".
+#   passport-touchpadd grabs the keyboard touch surface "Synaptics 60384" (upstream daemon, drag scrolling).
+# If either daemon stops, init restarts it; while it is down the kernel has dropped its grab, so the keypad types
+# plain letters and the touch surface is an Android pointer (qcom-spmi-keypad.kl, Synaptics_60384.idc).
+#
+# Daemons: user system, groups input (/dev/input/event*, 0660 root:input) and uhid (/dev/uinput, 0660 uhid:uhid in
+# AOSP ueventd.rc), SELinux domain passport_input (../sepolicy). The module loader is bring-up only: u:r:su:s0 like
+# part 02's services (userdebug, permissive); a user build needs a vendor modprobe domain (sepolicy/NOTES.md).
+#
+# Hold time: persist.vendor.passport.hold_ms (50..2000, default 300 as upstream keyd). Takes effect on the next start
+# of passport-keysd (stop passport-keysd; start passport-keysd).
+
+on post-fs-data
+    mkdir /data/vendor/passport 0770 system system
+
+on property:sys.boot_completed=1
+    start passport-input-modules
+
+on property:vendor.passport.input.ready=1
+    start passport-keysd
+    start passport-touchpadd
+
+service passport-input-modules /vendor/bin/passport-input-modules.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+service passport-keysd /vendor/bin/passport-keysd --hold-ms ${persist.vendor.passport.hold_ms:-300}
+    class late_start
+    user system
+    group input uhid
+    disabled
+
+service passport-touchpadd /vendor/bin/passport-touchpadd-start.sh
+    class late_start
+    user system
+    group input uhid
+    disabled

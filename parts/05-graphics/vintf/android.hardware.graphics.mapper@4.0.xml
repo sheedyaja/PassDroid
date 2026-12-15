@@ -1,0 +1,13 @@
+<!-- From GloDroid glodroid_device common/graphics (Apache-2.0, commit 95fe5bd75c76). 32-bit only device:
+     arch "32" would also do; "32+64" is what GloDroid ships and is accepted on a 32-bit build (not checked). -->
+<manifest version="1.0" type="device">
+    <hal format="hidl">
+        <name>android.hardware.graphics.mapper</name>
+        <transport arch="32+64">passthrough</transport>
+        <version>4.0</version>
+        <interface>
+            <name>IMapper</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</manifest>

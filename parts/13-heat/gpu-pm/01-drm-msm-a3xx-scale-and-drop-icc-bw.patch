@@ -1,0 +1,161 @@
+From: passport-android <local@localhost>
+Subject: [PATCH 1/2] drm/msm/a3xx: scale interconnect bandwidth with OPP and drop on suspend
+
+Base: Linux 7.3.8-passport (upstream/passport-kernel e82b94abb + parts/09-v03/01-07)
+SPDX-License-Identifier: GPL-2.0-only
+
+a3xx_gpu_init() fetches the "gfx-mem" (BIMC) and "ocmem" (OCMEMNOC)
+interconnect paths into local variables, votes Bps_to_icc(fast_rate) * 8
+once at probe, and never scales or drops them. Combined with
+03-gpu-578mhz.patch this pins 4.62 GB/s continuously even when the GPU is
+idle or runtime-suspended (~50 mA penalty documented in passport-gpu.dtsi).
+
+Store icc_path, ocmem_icc_path, and cur_rate on struct a3xx_gpu, provide
+.gpu_set_freq so msm_gpu_devfreq scales the interconnect peak bandwidth with
+the active GPU OPP, drop both interconnect votes to 0 in a3xx_pm_suspend(),
+and restore the active OPP vote in a3xx_pm_resume().
+
+---
+diff --git a/drivers/gpu/drm/msm/adreno/a3xx_gpu.h b/drivers/gpu/drm/msm/adreno/a3xx_gpu.h
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.h
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.h
+@@ -21,6 +21,10 @@
+ 	/* if OCMEM is used for GMEM: */
+ 	struct adreno_ocmem ocmem;
+ 
++	struct icc_path *icc_path;
++	struct icc_path *ocmem_icc_path;
++	unsigned long cur_rate;
++
+ 	/* set while recovery power-cycles a hung GPU (a3xx_power_cycle) */
+ 	bool hung;
+ };
+diff --git a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+@@ -666,9 +666,33 @@
+ 
+ 	return 0;
+ }
++
++static void a3xx_set_icc_bw(struct a3xx_gpu *a3xx_gpu, unsigned long rate)
++{
++	u32 peak_bw = rate ? Bps_to_icc(rate) * 8 : 0;
++
++	icc_set_bw(a3xx_gpu->icc_path, 0, peak_bw);
++	icc_set_bw(a3xx_gpu->ocmem_icc_path, 0, peak_bw);
++}
++
++static void a3xx_gpu_set_freq(struct msm_gpu *gpu, struct dev_pm_opp *opp,
++			      bool suspended)
++{
++	struct a3xx_gpu *a3xx_gpu = to_a3xx_gpu(to_adreno_gpu(gpu));
++	unsigned long rate = dev_pm_opp_get_freq(opp);
+ 
++	a3xx_gpu->cur_rate = rate;
++
++	if (suspended)
++		return;
++
++	dev_pm_opp_set_rate(&gpu->pdev->dev, rate);
++	a3xx_set_icc_bw(a3xx_gpu, rate);
++}
++
+ static int a3xx_pm_suspend(struct msm_gpu *gpu)
+ {
++	struct a3xx_gpu *a3xx_gpu = to_a3xx_gpu(to_adreno_gpu(gpu));
+ 	int ret;
+ 
+ 	/*
+@@ -680,12 +704,12 @@
+ 	 * power-on has nothing to drain or halt, so go straight to power-off.
+ 	 */
+ 	if (gpu->needs_hw_init)
+-		return msm_gpu_pm_suspend(gpu);
++		goto suspend;
+ 
+ 	/* recovery power cycle: a hung GPU never idles; the soft reset already ran */
+-	if (to_a3xx_gpu(to_adreno_gpu(gpu))->hung) {
++	if (a3xx_gpu->hung) {
+ 		a3xx_vbif_halt(gpu);	/* best effort: the power goes off either way */
+-		return msm_gpu_pm_suspend(gpu);
++		goto suspend;
+ 	}
+ 
+ 	if (!a3xx_idle(gpu))
+@@ -695,9 +719,31 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	return msm_gpu_pm_suspend(gpu);
++suspend:
++	ret = msm_gpu_pm_suspend(gpu);
++	if (!ret)
++		a3xx_set_icc_bw(a3xx_gpu, 0);
++
++	return ret;
+ }
+ 
++static int a3xx_pm_resume(struct msm_gpu *gpu)
++{
++	struct a3xx_gpu *a3xx_gpu = to_a3xx_gpu(to_adreno_gpu(gpu));
++	unsigned long rate = a3xx_gpu->cur_rate ? : gpu->fast_rate;
++	int ret;
++
++	a3xx_set_icc_bw(a3xx_gpu, rate);
++
++	ret = msm_gpu_pm_resume(gpu);
++	if (ret) {
++		a3xx_set_icc_bw(a3xx_gpu, 0);
++		return ret;
++	}
++
++	return 0;
++}
++
+ static u32 a3xx_get_rptr(struct msm_gpu *gpu, struct msm_ringbuffer *ring)
+ {
+ 	ring->memptrs->rptr = gpu_read(gpu, REG_AXXX_CP_RB_RPTR);
+@@ -761,16 +807,20 @@
+ 	}
+ 
+ 
++	a3xx_gpu->icc_path = icc_path;
++	a3xx_gpu->ocmem_icc_path = ocmem_icc_path;
++	a3xx_gpu->cur_rate = gpu->fast_rate;
++
+ 	/*
+-	 * Set the ICC path to maximum speed for now by multiplying the fastest
+-	 * frequency by the bus width (8). We'll want to scale this later on to
+-	 * improve battery life.
++	 * Scale BIMC and OCMEM interconnect bandwidth with the GPU OPP in
++	 * a3xx_gpu_set_freq(), and drop both votes to 0 across runtime/system
++	 * suspend in a3xx_pm_suspend() instead of holding fast_rate * 8
++	 * continuously.
+ 	 *
+ 	 * Passport: the core clock itself is the apps-side GFX3D RCG in
+ 	 * mmcc-msm8974.c; the RPM gfx3d request alone did not move it.
+ 	 */
+-	icc_set_bw(icc_path, 0, Bps_to_icc(gpu->fast_rate) * 8);
+-	icc_set_bw(ocmem_icc_path, 0, Bps_to_icc(gpu->fast_rate) * 8);
++	a3xx_set_icc_bw(a3xx_gpu, a3xx_gpu->cur_rate);
+ 
+ 	return gpu;
+ 
+@@ -787,7 +837,7 @@
+ 		.set_param = adreno_set_param,
+ 		.hw_init = a3xx_hw_init,
+ 		.pm_suspend = a3xx_pm_suspend,
+-		.pm_resume = msm_gpu_pm_resume,
++		.pm_resume = a3xx_pm_resume,
+ 		.recover = a3xx_recover,
+ 		.submit = a3xx_submit,
+ 		.active_ring = adreno_active_ring,
+@@ -800,6 +850,7 @@
+ 		.debugfs_init = a3xx_debugfs_init,
+ #endif
+ 		.gpu_busy = a3xx_gpu_busy,
++		.gpu_set_freq = a3xx_gpu_set_freq,
+ 		.gpu_state_get = a3xx_gpu_state_get,
+ 		.gpu_state_put = adreno_gpu_state_put,
+ 		.create_vm = adreno_create_vm,

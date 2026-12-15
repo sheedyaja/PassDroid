@@ -1,0 +1,69 @@
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+@@ -772,6 +772,15 @@
+ 	icc_set_bw(icc_path, 0, Bps_to_icc(gpu->fast_rate) * 8);
+ 	icc_set_bw(ocmem_icc_path, 0, Bps_to_icc(gpu->fast_rate) * 8);
+ 
++	/*
++	 * Passport: devfreq then scales both votes with the core clock
++	 * (a3xx_gpu_set_freq). The static fast_rate vote kept the EBI near
++	 * 578 MHz while the GPU idled at 27 MHz (parts/13-heat/README.md).
++	 */
++	a3xx_gpu->icc_path = icc_path;
++	a3xx_gpu->ocmem_icc_path = ocmem_icc_path;
++	a3xx_gpu->bus_freq = gpu->fast_rate;
++
+ 	return gpu;
+ 
+ fail:
+@@ -781,6 +790,30 @@
+ 	return ERR_PTR(ret);
+ }
+ 
++/*
++ * Passport: the bus votes follow the core clock, at the same bus width (8 bytes
++ * a cycle) a3xx_gpu_init uses for fast_rate. The vote goes up before a faster
++ * clock and down after a slower one, so the GPU never runs ahead of its bus.
++ */
++static void a3xx_gpu_set_freq(struct msm_gpu *gpu, struct dev_pm_opp *opp, bool suspended)
++{
++	struct a3xx_gpu *a3xx_gpu = to_a3xx_gpu(to_adreno_gpu(gpu));
++	unsigned long freq = dev_pm_opp_get_freq(opp);
++	u32 bw = Bps_to_icc(freq) * 8;
++	bool up = freq > a3xx_gpu->bus_freq;
++
++	if (up) {
++		icc_set_bw(a3xx_gpu->icc_path, 0, bw);
++		icc_set_bw(a3xx_gpu->ocmem_icc_path, 0, bw);
++	}
++	dev_pm_opp_set_rate(&gpu->pdev->dev, freq);
++	if (!up) {
++		icc_set_bw(a3xx_gpu->icc_path, 0, bw);
++		icc_set_bw(a3xx_gpu->ocmem_icc_path, 0, bw);
++	}
++	a3xx_gpu->bus_freq = freq;
++}
++
+ const struct adreno_gpu_funcs a3xx_gpu_funcs = {
+ 	.base = {
+ 		.get_param = adreno_get_param,
+@@ -788,6 +821,7 @@
+ 		.hw_init = a3xx_hw_init,
+ 		.pm_suspend = a3xx_pm_suspend,
+ 		.pm_resume = msm_gpu_pm_resume,
++		.gpu_set_freq = a3xx_gpu_set_freq,
+ 		.recover = a3xx_recover,
+ 		.submit = a3xx_submit,
+ 		.active_ring = adreno_active_ring,
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.h
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.h
+@@ -23,6 +23,9 @@
+ 
+ 	/* set while recovery power-cycles a hung GPU (a3xx_power_cycle) */
+ 	bool hung;
++	/* Passport: bus votes scaled with the core clock (a3xx_gpu_set_freq) */
++	struct icc_path *icc_path, *ocmem_icc_path;
++	unsigned long bus_freq;
+ };
+ #define to_a3xx_gpu(x) container_of(x, struct a3xx_gpu, base)
+ 

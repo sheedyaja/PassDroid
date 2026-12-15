@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright The bb2droid Authors
+# Adapted for the BlackBerry Passport (part 04, 2026-12-10) from bb2droid android/patches/series.txt (commit c9880b87).
+#
+# Changes put on top of the official LineageOS 19.1 source tree after the sync.
+#
+# Format: <grade> | <path> | <action> | <repository> | <commit or patch file> | <subject>
+#   action  patch   = apply the patch file from this folder with git am (no network)
+#           unpatch / merge / pick / revert: as in bb2droid; none is used here
+#   grade   required / recommended = applied by default
+#           held = not applied until a decision is made (only with PASSPORT_APPLY_HELD=1)
+# apply-patches.sh applies the lines that do not start with '#', top to bottom. --dry-run only runs git apply --check.
+# Each patch is under the licence of the project it applies to (both here: Apache-2.0, AOSP).
+#
+# Left out from bb2droid's series, and why:
+#   - the merge of official lineage-19.1 frameworks/base into LineageOS-UL and the LOS-UL-only reverts: this tree is
+#     official LineageOS 19.1 already (no LineageOS-UL; the Passport's kernel has eBPF)
+#   - kernel/sony/msm8x60, hardware/qcom-caf/msm8960 audio: 3.4-kernel and CAF HAL projects, not in this tree
+#   - frameworks/base cosmetic and signature-spoofing patches, Trebuchet type-to-search: Classic-specific choices,
+#     not needed to boot; a later part may propose them separately
+#
+# Applied by apply-patches.sh; not tried by part 04 (no source tree on this computer).
+
+# Needed only when the container runs under emulation (amd64 image on Apple Silicon: Rosetta ignores MAP_32BIT and
+# the 64-bit host dex2oat aborts while building the arm32 boot image). On a real x86_64 Linux host it is not needed
+# and changes nothing on the device. bb2droid measured the failure; part 04 did not.
+required | art | patch | (own) | art-q20-low4g-allocator-on-x86_64-host.patch | Use the ART low-4GB allocator on x86_64 Linux hosts
+
+# bb2droid hit a javac shard failure in framework-minus-apex (HwAudioSource.java: cannot find symbol sources()) whose
+# appearance depends on where the shard boundary falls; its frameworks/base was LineageOS-UL plus official 19.1, so
+# official 19.1 may or may not hit it. The patch does what Android 13's Soong does (module's own header jar first),
+# so it is kept on by default; drop the line only if a build without it is shown to pass.
+recommended | build/soong | patch | (own) | build_soong-q20-shard-own-header-jar-first.patch | java: put the module's own header jar first when sharding javac

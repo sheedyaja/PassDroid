@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  BlackBerry Passport camera features (part 13): one rear camera, fixed focus for now (the AF actuator is not
+  driven yet), no flash, no front camera. AOSP's android.hardware.camera.xml would also claim autofocus.
+-->
+<permissions>
+    <feature name="android.hardware.camera" />
+    <feature name="android.hardware.camera.any" />
+</permissions>

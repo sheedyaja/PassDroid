@@ -1,0 +1,71 @@
+From b5ff7ce4e42a5f535263a13f0ac1a4c60e856b2c Mon Sep 17 00:00:00 2001
+From: passport-release <release@localhost>
+Date: Fri, 11 Dec 2026 08:53:38 -0800
+Subject: [PATCH] interconnect: qcom: icc-rpm: stop re-sending ids rejected
+ with -ENXIO
+
+---
+ drivers/interconnect/qcom/icc-rpm.c | 14 ++++++++++++--
+ drivers/interconnect/qcom/icc-rpm.h |  2 ++
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/interconnect/qcom/icc-rpm.c b/drivers/interconnect/qcom/icc-rpm.c
+index 407233f2d..7d11cd1d2 100644
+--- a/drivers/interconnect/qcom/icc-rpm.c
++++ b/drivers/interconnect/qcom/icc-rpm.c
+@@ -275,7 +275,7 @@ static int qcom_icc_rpm_set(struct qcom_icc_node *qn, u64 *bw, bool ignore_enxio
+ 	for (rpm_ctx = 0; rpm_ctx < QCOM_SMD_RPM_STATE_NUM; rpm_ctx++) {
+ 		bw_bps = icc_units_to_bps(bw[rpm_ctx]);
+ 
+-		if (qn->mas_rpm_id != -1) {
++		if (qn->mas_rpm_id != -1 && !qn->mas_rpm_id_rejected) {
+ 			ret = qcom_icc_rpm_smd_send(rpm_ctx,
+ 						    RPM_BUS_MASTER_REQ,
+ 						    qn->mas_rpm_id,
+@@ -283,12 +283,17 @@ static int qcom_icc_rpm_set(struct qcom_icc_node *qn, u64 *bw, bool ignore_enxio
+ 			if (ret) {
+ 				pr_err("qcom_icc_rpm_smd_send mas %d error %d\n",
+ 				       qn->mas_rpm_id, ret);
++				if (ret == -ENXIO) {
++					qn->mas_rpm_id_rejected = true;
++					pr_warn("mas %d for node %s rejected by RPM, not sending again\n",
++						qn->mas_rpm_id, qn->name);
++				}
+ 				if (ret != -ENXIO || !ignore_enxio)
+ 					return ret;
+ 			}
+ 		}
+ 
+-		if (qn->slv_rpm_id != -1) {
++		if (qn->slv_rpm_id != -1 && !qn->slv_rpm_id_rejected) {
+ 			ret = qcom_icc_rpm_smd_send(rpm_ctx,
+ 						    RPM_BUS_SLAVE_REQ,
+ 						    qn->slv_rpm_id,
+@@ -296,6 +301,11 @@ static int qcom_icc_rpm_set(struct qcom_icc_node *qn, u64 *bw, bool ignore_enxio
+ 			if (ret) {
+ 				pr_err("qcom_icc_rpm_smd_send slv %d error %d\n",
+ 				       qn->slv_rpm_id, ret);
++				if (ret == -ENXIO) {
++					qn->slv_rpm_id_rejected = true;
++					pr_warn("slv %d for node %s rejected by RPM, not sending again\n",
++						qn->slv_rpm_id, qn->name);
++				}
+ 				if (ret != -ENXIO || !ignore_enxio)
+ 					return ret;
+ 			}
+diff --git a/drivers/interconnect/qcom/icc-rpm.h b/drivers/interconnect/qcom/icc-rpm.h
+index d2c5f45ee..0ec00a398 100644
+--- a/drivers/interconnect/qcom/icc-rpm.h
++++ b/drivers/interconnect/qcom/icc-rpm.h
+@@ -121,6 +121,8 @@ struct qcom_icc_node {
+ 	u64 max_peak[QCOM_SMD_RPM_STATE_NUM];
+ 	int mas_rpm_id;
+ 	int slv_rpm_id;
++	bool mas_rpm_id_rejected;
++	bool slv_rpm_id_rejected;
+ 	struct qcom_icc_qos qos;
+ 	u16 ab_coeff;
+ 	u16 ib_coeff;
+-- 
+GitLab
+

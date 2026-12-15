@@ -1,0 +1,8 @@
+# DRAFT 2026-12-12 (parts/08-audio/next): lets the audio HAL (group audio) set the route and the earpiece volume.
+# Add to /vendor/etc/init/passport-extra.rc (coordinator) once next/passport-snd.ko is in use. Not installed.
+on property:init.svc.passport_sound=stopped
+    chown root audio /sys/module/passport_snd/parameters/route
+    chmod 0664 /sys/module/passport_snd/parameters/route
+    chown root audio /sys/module/passport_snd/parameters/ear_dvol_db
+    chmod 0664 /sys/module/passport_snd/parameters/ear_dvol_db
+# persist.vendor.passport.audio.ear stays unset (0) until the earpiece test passed with the user's OK.

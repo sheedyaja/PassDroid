@@ -1,0 +1,44 @@
+From: Passport port <passport@localhost>
+Date: Sat, 12 Dec 2026 00:00:00 +0000
+Subject: [PATCH 14/14] gbm_mesa: align the stride of spoofed formats to 64 bytes
+
+YV12 (and NV12/NV21) buffers are not allocated through GBM but as a 1D R8
+blob laid out by drv_bo_from_format(), with the buffer width as stride. Mesa
+imports such a buffer as one R8 (or RG88) texture per plane, and freedreno's
+fd_layout_resource_for_handle() rejects any plane whose pitch is not a
+multiple of 32 texels (gmem_align_w on a3xx). A 720-wide H.264 frame gets
+stride 736 from the software decoder (ALIGN32), so the chroma pitch is 368,
+eglCreateImageKHR(EGL_NATIVE_BUFFER_ANDROID) fails and SurfaceFlinger's
+Skia RenderEngine aborts with "Unable to generate SkImage".
+
+---
+ gbm_mesa_driver/gbm_mesa_internals.cpp | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/gbm_mesa_driver/gbm_mesa_internals.cpp b/gbm_mesa_driver/gbm_mesa_internals.cpp
+--- a/gbm_mesa_driver/gbm_mesa_internals.cpp
++++ b/gbm_mesa_driver/gbm_mesa_internals.cpp
+@@ -378,8 +378,19 @@
+ 	}
+ 
+ 	if (alloc_args.drm_format == 0) {
+-		/* Always use linear for spoofed format allocations. */
+-		drv_bo_from_format(bo, alloc_args.width, alloc_args.height, format);
++		/* Always use linear for spoofed format allocations.
++		 *
++		 * Align the first plane's stride to 64 bytes. Mesa imports YUV buffers plane
++		 * by plane, and freedreno refuses a plane whose pitch is not a multiple of
++		 * gmem_align_w (32) texels: 32 bytes for the R8 planes of YV12, 64 bytes for
++		 * the RG88 plane of NV12 (fd_layout_resource_for_handle()). The chroma planes
++		 * of YV12 get half the luma stride, so the luma stride needs 64. Without this,
++		 * YV12 from the software video decoders (width 720 -> stride 736, chroma 368)
++		 * cannot become an EGLImage and SurfaceFlinger aborts. A larger stride is
++		 * allowed for HAL_PIXEL_FORMAT_YV12: c_stride = ALIGN(stride / 2, 16) still holds.
++		 */
++		uint32_t stride = ALIGN(drv_stride_from_format(format, alloc_args.width, 0), 64);
++		drv_bo_from_format(bo, stride, alloc_args.height, format);
+ 		bo_layout_ready = true;
+ 		bo->meta.total_size = ALIGN(bo->meta.total_size, size_align);
+ 		alloc_args.drm_format = DRM_FORMAT_R8;
+-- 
+2.43.0

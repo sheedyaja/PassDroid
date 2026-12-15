@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Screen brightness: the AIDL lights HAL on the PM8941 WLED backlight. Without it Android's slider does nothing.
+cc_binary {
+    name: "android.hardware.lights-service.passport",
+    relative_install_path: "hw",
+    init_rc: ["lights-passport.rc"],
+    vintf_fragments: ["lights-passport.xml"],
+    vendor: true,
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "android.hardware.light-V1-ndk_platform",
+    ],
+    srcs: ["main.cpp"],
+}

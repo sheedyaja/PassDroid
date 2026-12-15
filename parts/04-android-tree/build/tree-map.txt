@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport (part 04): how device/blackberry/passport is assembled from this repository's parts.
+# Read by build/install-device-tree.sh (copies) and tools/check-tree.py (resolves makefile references the same way),
+# so the two can never disagree.
+#
+# kind  dest (under device/blackberry/passport)  source (relative to the repository root, passport-android/)
+#   req  the source must exist; the tree is incomplete without it
+#   opt  copied when it exists (parts 05, 06, 07 write fragments; the tree builds before and after they land)
+# A source ending in "/" is a folder, copied whole (hidden files and *.o / *.pyc left out).
+req  ./                          parts/04-android-tree/device/blackberry/passport/
+req  boot/init.passport.boot.rc  parts/02-boot-glue/init.passport.boot.rc
+req  boot/passport-boot.sh       parts/02-boot-glue/passport-boot.sh
+req  boot/mb-end-android         parts/02-boot-glue/mb-end-android
+req  boot/passport-modprobe      parts/02-boot-glue/passport-modprobe
+req  fstab.passport              parts/03-card-layout/fstab.passport
+opt  graphics/                   parts/05-graphics/
+opt  input/                      parts/06-input/
+opt  connectivity/               parts/07-connectivity-power/

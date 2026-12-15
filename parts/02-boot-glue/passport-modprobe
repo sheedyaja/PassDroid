@@ -1,0 +1,9 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# passport-modprobe: the kernel's module-request helper after the hand-over (/proc/sys/kernel/modprobe, set in
+# init.passport.boot.rc). Installed as /vendor/bin/passport-modprobe.
+# The kernel calls "modprobe -q -- MODULE". Android's modprobe (system/core/toolbox/modprobe.cpp, 12L) requires
+# -d DIR and accepts -q; it reads modules.dep / modules.alias from DIR. The modules that must stay loadable after
+# the ramdisk is gone live in /vendor/lib/modules (DESIGN.md, question 2; part 04 installs them and their
+# modules.dep in the layout Android's libmodprobe reads).
+exec /system/bin/modprobe -d /vendor/lib/modules "$@"

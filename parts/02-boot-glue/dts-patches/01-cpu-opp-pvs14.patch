@@ -1,0 +1,105 @@
+CPU OPP voltages for this phone's fused grade speed1-pvs14-v1 (heat fix, parts/16-heat).
+SPDX-License-Identifier: GPL-2.0 (the patched files are upstream's GPL-2.0 dts)
+Applied by mk-dtb-android.sh to its copy of upstream launcher/dts (patch -p1); upstream stays read-only.
+
+--- a/launcher/dts/krait-8974.dtsi
++++ b/launcher/dts/krait-8974.dtsi
+@@ -21,10 +21,16 @@
+  * fused grade (qcom-cpufreq-nvmem.c builds "speed%d-pvs%d-v%d"); vendor values from msm8974pro.dtsi,
+  * floored at the SPMI write gate's 800 mV. Max is 985000 on every OPP so the
+  * four CPUs' requests on the one shared rail always overlap (the regulator core takes the max of their
+- * minimums). Plain opp-microvolt = any other grade: 985 mV, the bootloader's own rail, no undervolt. */
+-#define KRAIT_UV(uv) opp-microvolt-speed1-pvs12-v1 = <uv uv 985000>; opp-microvolt = <985000 985000 985000>;
++ * minimums). Plain opp-microvolt = any other grade: 985 mV, the bootloader's own rail, no undervolt.
++ * speed1-pvs14-v1 (second value) = the Passport this port runs on (qfprom 0xfc4b80b0, get_krait_bin_format_b:
++ * speed 1, PVS 14, version 1, both blow bits set): factory value of the next higher factory step + 50 mV, max
++ * 985 mV (passport-android parts/16-heat). The same voltages ran live as cool50/cool51.dtb (boots 30-31, written
++ * there into the plain opp-microvolt): stable, idle CPU 47-56 C. If the kernel decodes another grade, the plain
++ * 985 mV applies (hot, but the old known-stable state). */
++#define KRAIT_UV(uv, uv14) opp-microvolt-speed1-pvs12-v1 = <uv uv 985000>; \
++	opp-microvolt-speed1-pvs14-v1 = <uv14 uv14 985000>; opp-microvolt = <985000 985000 985000>;
+ #else
+-#define KRAIT_UV(uv)
++#define KRAIT_UV(uv, uv14)
+ #endif
+ 
+ / {
+@@ -119,31 +125,31 @@
+ 			opp-hz = /bits/ 64 <300000000>;
+ 			clock-latency-ns = <100000>;
+ 			opp-supported-hw = <0xffff>;
+-			KRAIT_UV(800000)
++			KRAIT_UV(800000, 800000)
+ 		};
+ 		opp-384000000 {
+ 			opp-hz = /bits/ 64 <384000000>;
+ 			clock-latency-ns = <100000>;
+ 			opp-supported-hw = <0xffff>;
+-			KRAIT_UV(800000)
++			KRAIT_UV(800000, 800000)
+ 		};
+ 		opp-600000000 {
+ 			opp-hz = /bits/ 64 <600000000>;
+ 			clock-latency-ns = <100000>;
+ 			opp-supported-hw = <0xffff>;
+-			KRAIT_UV(800000)
++			KRAIT_UV(800000, 800000)
+ 		};
+ 		opp-768000000 {
+ 			opp-hz = /bits/ 64 <768000000>;
+ 			clock-latency-ns = <100000>;
+ 			opp-supported-hw = <0xffff>;
+-			KRAIT_UV(800000)
++			KRAIT_UV(800000, 820000)
+ 		};
+ 		opp-960000000 {
+ 			opp-hz = /bits/ 64 <960000000>;
+ 			clock-latency-ns = <100000>;
+ 			opp-supported-hw = <0xffff>;
+-			KRAIT_UV(800000)
++			KRAIT_UV(800000, 840000)
+ 		};
+ #ifdef PASSPORT_KRAIT_DVFS
+ 		/* OPPs above 960 MHz exist ONLY with kernel voltage control (PASSPORT_KRAIT_DVFS), never in the
+@@ -151,31 +157,31 @@
+ 		 * governor steps of speed1-pvs12-v1 (msm8974pro.dtsi) up to 985 mV, plus 2188.8 MHz = the bootloader's
+ 		 * own rate at 985 mV. opp-supported-hw 0x2 = speed bin 1 only (qcom-cpufreq-nvmem.c): other bins never
+ 		 * see these. */
+-#define KRAIT_HI(khz, uv) opp-khz##000 { opp-hz = /bits/ 64 <khz##000>; clock-latency-ns = <100000>; \
+-		opp-supported-hw = <0x2>; KRAIT_UV(uv) };
++#define KRAIT_HI(khz, uv, uv14) opp-khz##000 { opp-hz = /bits/ 64 <khz##000>; clock-latency-ns = <100000>; \
++		opp-supported-hw = <0x2>; KRAIT_UV(uv, uv14) };
+ #if KRAIT_TOP >= 1036
+-		KRAIT_HI(1036800, 810000)
++		KRAIT_HI(1036800, 810000, 850000)
+ #endif
+ #if KRAIT_TOP >= 1190
+-		KRAIT_HI(1190400, 830000)
++		KRAIT_HI(1190400, 830000, 870000)
+ #endif
+ #if KRAIT_TOP >= 1267
+-		KRAIT_HI(1267200, 840000)
++		KRAIT_HI(1267200, 840000, 880000)
+ #endif
+ #if KRAIT_TOP >= 1497
+-		KRAIT_HI(1497600, 870000)
++		KRAIT_HI(1497600, 870000, 910000)
+ #endif
+ #if KRAIT_TOP >= 1574
+-		KRAIT_HI(1574400, 880000)
++		KRAIT_HI(1574400, 880000, 920000)
+ #endif
+ #if KRAIT_TOP >= 1728
+-		KRAIT_HI(1728000, 900000)
++		KRAIT_HI(1728000, 900000, 940000)
+ #endif
+ #if KRAIT_TOP >= 1958
+-		KRAIT_HI(1958400, 940000)
++		KRAIT_HI(1958400, 940000, 970000)
+ #endif
+ #if KRAIT_TOP >= 2188
+-		KRAIT_HI(2188800, 985000)
++		KRAIT_HI(2188800, 985000, 985000)
+ #endif
+ #endif
+ 	};

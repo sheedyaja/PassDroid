@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// Passport telephony (part 12): bb2droid's libq20-ril (Apache-2.0, QMI over passport-qmux's /dev/smdcntl0), loaded by
+// AOSP rild, and passport-radio (one non-persistent DMS "operating mode online", since BB10 leaves the modem in
+// "shutting down" when its Mobile Network is off).
+cc_library_shared {
+    name: "libq20-ril",
+    vendor: true,
+    srcs: ["ril/q20-ril.c", "ril/qmi.c"],
+    header_libs: ["ril_headers"],
+    shared_libs: ["liblog"],
+    cflags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+}
+
+cc_binary {
+    name: "passport-radio",
+    vendor: true,
+    srcs: ["passport-radio.c"],
+    cflags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+}

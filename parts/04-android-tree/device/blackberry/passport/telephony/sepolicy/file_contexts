@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+/dev/smdcntl[0-9]+             u:object_r:radio_device:s0
+/vendor/bin/passport-radio     u:object_r:rild_exec:s0

@@ -1,0 +1,27 @@
+# packages/apps/Trebuchet: square screen counts as portrait; 4 home rows instead of 5 so labels fit.
+diff --git a/res/xml/device_profiles.xml b/res/xml/device_profiles.xml
+index cc33cd4..0314504 100644
+--- a/res/xml/device_profiles.xml
++++ b/res/xml/device_profiles.xml
+@@ -87,7 +87,7 @@
+ 
+     <grid-option
+         launcher:name="4_by_5"
+-        launcher:numRows="5"
++        launcher:numRows="4"
+         launcher:numColumns="4"
+         launcher:numFolderRows="3"
+         launcher:numFolderColumns="3"
+diff --git a/src/com/android/launcher3/util/WindowBounds.java b/src/com/android/launcher3/util/WindowBounds.java
+index c92770e..cbfeff0 100644
+--- a/src/com/android/launcher3/util/WindowBounds.java
++++ b/src/com/android/launcher3/util/WindowBounds.java
+@@ -75,7 +75,7 @@ public class WindowBounds {
+      * Returns true if the device is in landscape orientation
+      */
+     public final boolean isLandscape() {
+-        return availableSize.x > availableSize.y;
++        return bounds.width() > bounds.height() && availableSize.x > availableSize.y;
+     }
+ 
+     /**

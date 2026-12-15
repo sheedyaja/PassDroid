@@ -1,0 +1,27 @@
+--- a/arch/arm/mach-qcom/platsmp.c
++++ b/arch/arm/mach-qcom/platsmp.c
+@@ -6,6 +6,7 @@
+  *  Copyright (c) 2014 The Linux Foundation. All rights reserved.
+  */
+ 
++#include <linux/highmem.h>
+ #include <linux/init.h>
+ #include <linux/errno.h>
+ #include <linux/delay.h>
+@@ -431,12 +432,14 @@
+ 	unsigned long pa = passport_spin_pa + PASSPORT_SPIN_MB_OFF + 4 * cpu;
+ 	u32 *mb;
+ 
+-	if (!passport_spin_pa || pa + 4 > __pa(high_memory))
++	if (!passport_spin_pa || !pfn_valid(PHYS_PFN(pa)))
+ 		return -ERANGE;
+-	mb = phys_to_virt(pa);
++	/* BB10 may hand us a page above lowmem, so map it instead of assuming the linear map. */
++	mb = kmap_local_page(phys_to_page(pa)) + offset_in_page(pa);
+ 	*mb = __pa_symbol(secondary_startup_arm);
+ 	__cpuc_flush_dcache_area(mb, sizeof(*mb));
+ 	outer_clean_range(pa, pa + sizeof(*mb));
++	kunmap_local(mb);
+ 	dsb_sev();
+ 	return 0;
+ }

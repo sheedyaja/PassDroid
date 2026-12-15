@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Stage A (passport-camdt-core.ko): enable CCI, add CAMSS, for the RUNNING Passport dtb.
+ * Drives no GPIO and no rail: CCI pins gpio19-22 get the cci function only when
+ * i2c-qcom-cci probes; CAMSS vdda is pm8941 l12, already always-on.
+ * Register map, IRQs and clocks: postmarketos-amami 0086 (msm8974 CAMSS, run on hardware),
+ * the same as our parts/13-camera/camss patch.
+ */
+/dts-v1/;
+#include <dt-bindings/clock/qcom,mmcc-msm8974.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include "live-phandles.h"
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	passport,expect = "0x01=qcom,msm-qgic2", "0x1f=qcom,msm8974-pinctrl",
+			  "0x57=qcom,mmcc-msm8974", "0xa1=l12",
+			  "0xaa=cci-default-state", "0xab=cci-sleep-state";
+	/*
+	 * The stock CCI node (mainline qcom-msm8974.dtsi, kept in the running dtb as status
+	 * "disabled") is switched to "okay" and given its platform device: gpio19/20 = CCI master 0,
+	 * gpio21/22 = master 1, clocks camss_top_ahb/cci_ahb/cci, GIC SPI 50, i2c-bus@0/@1 at 100 kHz.
+	 */
+	passport,enable = "/soc/cci@fda0c000";
+
+	camss@fda0ac00 {
+		passport,parent = "/soc";
+		passport,device;
+		compatible = "qcom,msm8974-camss";
+		reg = <0xfda0ac00 0x200>, <0xfda00030 0x4>,
+		      <0xfda0b000 0x200>, <0xfda00038 0x4>,
+		      <0xfda0b400 0x200>, <0xfda00040 0x4>,
+		      <0xfda08000 0x100>, <0xfda08400 0x100>,
+		      <0xfda08800 0x100>, <0xfda08c00 0x100>,
+		      <0xfda0a000 0x500>, <0xfda00020 0x10>,
+		      <0xfda10000 0x1000>, <0xfda14000 0x1000>;
+		reg-names = "csiphy0", "csiphy0_clk_mux",
+			    "csiphy1", "csiphy1_clk_mux",
+			    "csiphy2", "csiphy2_clk_mux",
+			    "csid0", "csid1", "csid2", "csid3",
+			    "ispif", "csi_clk_mux", "vfe0", "vfe1";
+		interrupts-extended = <LIVE_GIC GIC_SPI 78 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 79 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 80 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 51 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 52 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 53 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 54 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 55 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 57 IRQ_TYPE_EDGE_RISING>,
+				      <LIVE_GIC GIC_SPI 58 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "csiphy0", "csiphy1", "csiphy2",
+				  "csid0", "csid1", "csid2", "csid3",
+				  "ispif", "vfe0", "vfe1";
+		power-domains = <LIVE_MMCC CAMSS_VFE_GDSC>;
+		clocks = <LIVE_MMCC CAMSS_TOP_AHB_CLK>,
+			 <LIVE_MMCC CAMSS_ISPIF_AHB_CLK>,
+			 <LIVE_MMCC CAMSS_PHY0_CSI0PHYTIMER_CLK>,
+			 <LIVE_MMCC CAMSS_PHY1_CSI1PHYTIMER_CLK>,
+			 <LIVE_MMCC CAMSS_PHY2_CSI2PHYTIMER_CLK>,
+			 <LIVE_MMCC CAMSS_CSI0_AHB_CLK>, <LIVE_MMCC CAMSS_CSI0_CLK>,
+			 <LIVE_MMCC CAMSS_CSI0PHY_CLK>, <LIVE_MMCC CAMSS_CSI0PIX_CLK>,
+			 <LIVE_MMCC CAMSS_CSI0RDI_CLK>,
+			 <LIVE_MMCC CAMSS_CSI1_AHB_CLK>, <LIVE_MMCC CAMSS_CSI1_CLK>,
+			 <LIVE_MMCC CAMSS_CSI1PHY_CLK>, <LIVE_MMCC CAMSS_CSI1PIX_CLK>,
+			 <LIVE_MMCC CAMSS_CSI1RDI_CLK>,
+			 <LIVE_MMCC CAMSS_CSI2_AHB_CLK>, <LIVE_MMCC CAMSS_CSI2_CLK>,
+			 <LIVE_MMCC CAMSS_CSI2PHY_CLK>, <LIVE_MMCC CAMSS_CSI2PIX_CLK>,
+			 <LIVE_MMCC CAMSS_CSI2RDI_CLK>,
+			 <LIVE_MMCC CAMSS_CSI3_AHB_CLK>, <LIVE_MMCC CAMSS_CSI3_CLK>,
+			 <LIVE_MMCC CAMSS_CSI3PHY_CLK>, <LIVE_MMCC CAMSS_CSI3PIX_CLK>,
+			 <LIVE_MMCC CAMSS_CSI3RDI_CLK>,
+			 <LIVE_MMCC CAMSS_CSI_VFE0_CLK>, <LIVE_MMCC CAMSS_CSI_VFE1_CLK>,
+			 <LIVE_MMCC CAMSS_VFE_VFE0_CLK>, <LIVE_MMCC CAMSS_VFE_VFE1_CLK>,
+			 <LIVE_MMCC CAMSS_VFE_VFE_AHB_CLK>, <LIVE_MMCC CAMSS_VFE_VFE_AXI_CLK>;
+		clock-names = "top_ahb", "ispif_ahb",
+			      "csiphy0_timer", "csiphy1_timer", "csiphy2_timer",
+			      "csi0_ahb", "csi0", "csi0_phy", "csi0_pix", "csi0_rdi",
+			      "csi1_ahb", "csi1", "csi1_phy", "csi1_pix", "csi1_rdi",
+			      "csi2_ahb", "csi2", "csi2_phy", "csi2_pix", "csi2_rdi",
+			      "csi3_ahb", "csi3", "csi3_phy", "csi3_pix", "csi3_rdi",
+			      "csi_vfe0", "csi_vfe1", "vfe0", "vfe1", "vfe_ahb", "vfe_axi";
+		/* downstream qcom,mipi-csi-vdd-supply = 8941_l12 (1.8 V); always-on here */
+		vdda-supply = <LIVE_L12>;
+	};
+};

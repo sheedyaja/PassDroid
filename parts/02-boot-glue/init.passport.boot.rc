@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport: the Android side of the boot glue (part 02). Part 04 installs it as
+# /vendor/etc/init/hw/init.passport.boot.rc and imports it from init.passport.rc:
+#     import /vendor/etc/init/hw/init.passport.boot.rc
+# with /vendor/bin/passport-boot.sh and /vendor/bin/mb-end-android beside it. Design: DESIGN.md.
+#
+# Hard constraint (user, 2026-12-10): the power and volume buttons are dead. Nothing here waits for a key, and
+# every way Android can end (reboot, power-off, a boot that never completes, a wedge) ends in BB10 by itself.
+#
+# seclabel u:r:su:s0 is the bring-up choice (userdebug, androidboot.selinux=permissive), as bb2droid does
+# (devices/classic/android/device/rootdir/etc/init.classic.rc). A user build needs a vendor domain with write
+# access to the passport_handoff module parameters, sysrq-trigger and the FAT mount: part 04's sepolicy.
+
+on early-init
+    # Feed the hand-off driver's deadman as early as possible: the initrd pinged last just before it exec'ed
+    # Android's first stage and armed a 180 s deadman.
+    start passport-alive
+
+on init
+    # Requests from the kernel (request_module) after the ramdisk is gone: part 04 provides the helper and the
+    # module directory /vendor/lib/modules (DESIGN.md, question 2).
+    write /proc/sys/kernel/modprobe /vendor/bin/passport-modprobe
+
+on post-fs
+    # The card's FAT partition: boot milestones and the shutdown reason, readable from BB10 afterwards.
+    mkdir /mnt/vendor/passport-fat 0770 root system
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-boot.sh fat-mount
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-boot.sh mark post-fs
+    # Firmware for requests after the ramdisk is gone (Wi-Fi or Bluetooth restart, GPU microcode at the first
+    # GPU open). The kernel reads it directly from firmware_class.path=/mnt/vendor/passport-fw (dtb bootargs).
+    # Filled before any HAL or SurfaceFlinger starts, then made read-only.
+    mkdir /mnt/vendor/passport-fw 0755 root root
+    mount tmpfs tmpfs /mnt/vendor/passport-fw nosuid nodev noexec mode=0755,uid=0,gid=0,size=16m
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-boot.sh fw-import
+    mount tmpfs tmpfs /mnt/vendor/passport-fw remount nosuid nodev noexec ro
+
+on post-fs-data
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-boot.sh mark post-fs-data
+
+on property:sys.boot_completed=1
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/passport-boot.sh mark boot_completed
+
+# Every reboot and power-off ends here (system/core/init/reboot.cpp HandlePowerctlMessage queues the "shutdown"
+# trigger before the built-in shutdown_done that calls DoReboot). exec blocks init's command queue
+# (init.cpp: no command runs while Service::is_exec_service_running()), so DoReboot and its reboot()/power-off
+# syscall are never reached: mb-end-android syncs, remounts read-only, stops the pets and waits for the PMIC
+# watchdog. This file is imported after /system/etc/init/hw/init.rc, so AOSP's own "on shutdown" commands run
+# first. If mb-end-android ever returns (120 s without a reset), init carries on into DoReboot.
+# ${sys.powerctl:-unknown}: an argument that fails to expand is LOG(FATAL) in the child (service.cpp
+# ExpandArgsAndExecv), hence the default.
+on shutdown
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/mb-end-android "android ${sys.powerctl:-unknown}"
+
+service passport-alive /system/bin/sh /vendor/bin/passport-boot.sh alive-loop
+    class core
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled

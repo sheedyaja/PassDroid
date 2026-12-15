@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Part 05 (graphics): repo manifest additions for the LineageOS 19.1 tree.
+  Part 04 puts this file in .repo/local_manifests/ (or merges it into its own local manifest).
+  Design and reasons: DESIGN.md. Checked by check-graphics.py (manifest section).
+
+  Base: LineageOS/android lineage-19.1 default.xml, whose "aosp" remote is pinned to
+  refs/tags/android-12.1.0_r22 (read 2026-12-10). The aosp remote is defined there, not here.
+
+  Revision status (2026-12-10, every SHA read with git ls-remote or the gitiles/GitHub API on that date):
+    mesa-26.2.7 tag          exists; tag object ec135886cc4f..., commit b69adc2adfbf...    CONFIRMED to exist
+    minigbm dd9c86425b04     exists on AOSP (commit "minigbm: Add more dumb drivers", 2022-12-07);
+                             the 13 GloDroid patches in minigbm-patches/ apply to it with patch -p1
+                             (dry run on the host)                                           CONFIRMED to exist and patch
+    aospext 8c3075ffb600     GloDroid aospext main HEAD                                      UNCONFIRMED for Android 12
+    libdrm android-13.0.0_r1 libdrm 2.4.109; top-level Android.bp identical to r22's        UNCONFIRMED to build in 12L
+  "UNCONFIRMED" means: nobody has built it in a LineageOS 19.1 tree. The build host decides.
+-->
+<manifest>
+
+  <remote name="fdo-mesa" fetch="https://gitlab.freedesktop.org/mesa" />
+  <remote name="glodroid" fetch="https://github.com/GloDroid" />
+
+  <!-- Mesa 26.2.7: the release the two Adreno 3xx patches were made and tested against upstream
+       (Debian mesa 26.2.7-1, image/inputs.sha256). Built by aospext (meson), not by Soong/Kati;
+       its own android/Android.mk stays inert because BOARD_MESA3D_USES_MESON_BUILD is never set.
+       CONFIRMED to exist. -->
+  <project path="vendor/passport/mesa3d" name="mesa" remote="fdo-mesa"
+           revision="refs/tags/mesa-26.2.7" clone-depth="1" />
+
+  <!-- AOSP's Mesa 20.3.4 defines libEGL_mesa / libGLESv2_mesa / libgallium_dri too; remove it so the
+       names belong to the aospext build only (GloDroid does the same: glodroid_manifest glodroid.xml). -->
+  <remove-project name="platform/external/mesa3d" />
+
+  <!-- minigbm source for the gbm_mesa gralloc (allocator@4.0 + mapper@4.0), built by aospext with the
+       GloDroid patches in minigbm-patches/. Same AOSP project as external/minigbm, second path: the
+       Soong external/minigbm stays for everything else in the tree. This commit has no Android.bp
+       or Android.mk (checked), so nothing is defined twice. CONFIRMED to exist and patch cleanly. -->
+  <project path="vendor/passport/minigbm" name="platform/external/minigbm" remote="aosp"
+           revision="dd9c86425b040a6f0795e4a27f788985d34ece66" />
+
+  <!-- aospext: Kati makefiles that run meson for Mesa and minigbm inside the AOSP build.
+       Apache-2.0. main HEAD as of 2026-12-10. UNCONFIRMED on Android 12 (SDK 31): its rules have
+       SDK >= 30 branches, and GloDroid last shipped it on Android 13. -->
+  <project path="vendor/passport/aospext" name="aospext.git" remote="glodroid"
+           revision="8c3075ffb6005b1c317e69d4da4071dc2403e0f9" />
+
+  <!-- libdrm: Mesa 26.2.7 needs libdrm >= 2.4.109 (meson.build _drm_ver); android-12.1.0_r22 ships
+       2.4.104, and aospext reads the version from external/libdrm/meson.build. android-13.0.0_r1
+       ships 2.4.109 with a top-level Android.bp identical to r22's. UNCONFIRMED to build in 12L. -->
+  <remove-project name="platform/external/libdrm" />
+  <project path="external/libdrm" name="platform/external/libdrm" remote="aosp"
+           groups="pdk" revision="refs/tags/android-13.0.0_r1" />
+
+  <!-- Not changed: external/drm_hwcomposer stays at the LineageOS pin (aosp android-12.1.0_r22,
+       5f6077b7573c), which builds hwcomposer.drm with Soong. -->
+
+</manifest>

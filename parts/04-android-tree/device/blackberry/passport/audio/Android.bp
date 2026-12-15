@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// Passport primary audio HAL (part 08): AOSP's stub HAL plus tinyalsa on the "Passport" sound card.
+// Loaded by android.hardware.audio.service as audio.primary.passport (ro.hardware=passport).
+cc_library_shared {
+    name: "audio.primary.passport",
+    vendor: true,
+    relative_install_path: "hw",
+    srcs: ["hal/audio_hw.c"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: ["liblog", "libtinyalsa"],
+    cflags: ["-Wall", "-Werror", "-Wno-unused-parameter"],
+}

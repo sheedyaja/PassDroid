@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: CC0-1.0
+# BlackBerry Passport (part 13). Rear IMX135 on CCI master 1 (i2c-4, 0x10). Mount angle 0 as in the
+# Passport Oslo 2.5 / 6.1 device tree; check against a real picture.
+cameras:
+  "platform/soc/fda0c000.cci/i2c-4/4-0010 imx135":
+    location: back
+    rotation: 0

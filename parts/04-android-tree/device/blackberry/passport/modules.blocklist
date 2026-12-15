@@ -1,0 +1,4 @@
+blocklist qcom-spmi-keypad
+blocklist rmi_core
+blocklist rmi_i2c
+blocklist kpwr-poll

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport, part 07: DRAFT labels for an enforcing build. The bring-up build is permissive and runs the
+# scripts as u:r:su:s0 (init.passport.connectivity.rc), so nothing here is needed for M2-M4. See SELINUX.md.
+/(vendor|system/vendor)/bin/passport-net\.sh        u:object_r:passport_net_exec:s0
+/(vendor|system/vendor)/bin/passport-hw\.sh         u:object_r:passport_hw_exec:s0
+/(vendor|system/vendor)/bin/passport-bt-addr\.sh    u:object_r:passport_bt_addr_exec:s0
+/(vendor|system/vendor)/bin/passport-fw\.sh         u:object_r:passport_hw_exec:s0
+/(vendor|system/vendor)/bin/busybox-passport        u:object_r:passport_net_exec:s0
+/data/vendor/wifi/passport(/.*)?                    u:object_r:passport_net_data_file:s0

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport (part 04): vendor property contexts.
+# Every vendor.passport.* property (part 02 vendor.passport.alive and fw.phone, part 06 vendor.passport.input.ready,
+# part 07 vendor.passport.net.*) is set by scripts running as u:r:su:s0 in the permissive bring-up. They share one
+# type so an enforcing build has one place to start from. ro.boot.passport.* (dtb arguments) are covered by AOSP's
+# ro.boot. prefix.
+vendor.passport.    u:object_r:vendor_passport_prop:s0
+# persist.vendor.passport.*: switches that survive a restart (sound at boot, one-time defaults such as dtsleep_done).
+persist.vendor.passport.    u:object_r:vendor_passport_prop:s0

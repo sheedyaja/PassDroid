@@ -1,0 +1,26 @@
+complete config passes                                          ok
+missing option fails                                            ok
+'is not set' fails a y option                                   ok
+m where y required fails                                        ok
+m accepted where ym allowed                                     ok
+option that must be off fails when on                           ok
+absent counts as off                                            ok
+wrong string fails                                              ok
+integer above minimum passes                                    ok
+integer below minimum fails                                     ok
+missing MSDOS_PARTITION fails                                   ok
+parser reads y/n/string/m                                       ok
+unchanged defconfig values pass                                 ok
+changed defconfig int fails                                     ok
+defconfig m turned y fails                                      ok
+defconfig 'not set' turned on fails                             ok
+defconfig option dropped fails                                  ok
+--optin fails without IPv6                                      ok
+--optin allows IPV6/USB_SUPPORT to differ from defconfig        ok
+advisory produces a warning, not a failure                      ok
+CLI exit 0 on good config                                       ok
+CLI exit 1 on bad config                                        ok
+CLI exit 2 on missing file                                      ok
+every option in android.config is checked by this script        ok
+every option in android-optin.config is checked by this script  ok
+SELFTEST: PASS (25/25)

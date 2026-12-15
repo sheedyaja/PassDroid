@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport keypad: kernel input device "qcom-spmi-keypad" (drivers/input/keyboard/qcom-spmi-keypad.c
+# in the Passport kernel, name set at line 449; id 0001:0001:0001). Installed as /vendor/usr/keylayout/qcom-spmi-keypad.kl
+#
+# FALLBACK ONLY. passport-keysd grabs this device (EVIOCGRAB), so Android receives nothing from it while the
+# daemon runs; Android types through "passport-keys" (passport-keys.kl). This file is used when passport-keysd
+# is not running: then the keypad types plain letters, Space, Enter and Backspace (no symbols, no modifiers).
+#
+# File name: the device's vendor and product are both non-zero (0001:0001), so Android first tries
+# Vendor_0001_Product_0001_Version_0001.kl and Vendor_0001_Product_0001.kl, then this name
+# (libs/input/InputDevice.cpp, getInputDeviceConfigurationFilePathByDeviceIdentifier, android-12.1.0_r27).
+# frameworks/base/data/keyboards has no Vendor_0001_Product_0001 file at that tag. Check that the LineageOS
+# tree and other device repos in the build add none either.
+#
+# The codes on the left are the linux,keymap of keypad@a800 in launcher/dts/qcom-msm8974pro-blackberry-passport.dts
+# (29 keys, 6 rows x 5 columns). WAKE: Space and Enter wake the screen (a key of an internal device wakes only
+# with this flag; KeyboardInputMapper.cpp adds POLICY_FLAG_WAKE by itself only for external devices).
+
+key 16    Q
+key 17    W
+key 18    E
+key 19    R
+key 20    T
+key 21    Y
+key 22    U
+key 23    I
+key 24    O
+key 25    P
+
+key 30    A
+key 31    S
+key 32    D
+key 33    F
+key 34    G
+key 35    H
+key 36    J
+key 37    K
+key 38    L
+key 14    DEL
+
+key 44    Z
+key 45    X
+key 46    C
+key 47    V
+key 57    SPACE         WAKE
+
+key 48    B
+key 49    N
+key 50    M
+key 28    ENTER         WAKE

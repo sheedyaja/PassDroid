@@ -1,0 +1,177 @@
+smdsnap: SMEM 0x0fa00000 (read only)
+version words: [0]=0x000b0000 [4]=0x000b0000 [7]=0x000b0000 [8]=0x000b0000 [9]=0x000b0000 [14]=0x000b0000
+heap: initialized 1 free_offset 0xb0710 available 0x14e8f0
+channel table item 13 at +0x3470, 2048 bytes (64 entries)
+  DS                   cid 0   edge 0  flags 0x100 (stream) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 1 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 338: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  IPCROUTER            cid 9   edge 0  flags 0x000 (type?) ref 1
+    apps  OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 347: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps OPENING, modem CLOSED
+  IPCRTR               cid 10  edge 0  flags 0x200 (packet) ref 3
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x1434 head 0x1434
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x1b70 head 0x1b70
+    fifo item 348: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DIAG_CNTL            cid 12  edge 0  flags 0x200 (packet) ref 5
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x404 head 0x404
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x18da head 0x18da
+    fifo item 350: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DIAG                 cid 13  edge 0  flags 0x200 (packet) ref 5
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x2c8 head 0x2c8
+    fifo item 351: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DIAG_2               cid 18  edge 0  flags 0x200 (packet) ref 5
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 356: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  SSM_RTR_MODEM_APPS   cid 25  edge 0  flags 0x200 (packet) ref 2
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 363: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  sys_mon              cid 27  edge 0  flags 0x200 (packet) ref 3
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 365: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DIAG_2_CMD           cid 28  edge 0  flags 0x200 (packet) ref 2
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 366: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DIAG_CMD             cid 29  edge 0  flags 0x200 (packet) ref 2
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 367: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  apr_voice_svc        cid 30  edge 0  flags 0x200 (packet) ref 3
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 368: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA1                cid 32  edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 1 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 370: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA2                cid 33  edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 1 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 371: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA3                cid 34  edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 1 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 372: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA4                cid 35  edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 1 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 373: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA11               cid 36  edge 0  flags 0x100 (stream) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 1 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 374: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA40               cid 37  edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 375: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA5_CNTL           cid 38  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 1 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x2f7 head 0x35f
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x29d head 0x29d
+    fifo item 376: 2048 bytes, 1024 each way; pending to modem 104, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA6_CNTL           cid 39  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x280 head 0x280
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x2d head 0x2d
+    fifo item 377: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA7_CNTL           cid 40  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x4a head 0x4a
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x191 head 0x191
+    fifo item 378: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA8_CNTL           cid 41  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x4a head 0x4a
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x191 head 0x191
+    fifo item 379: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA9_CNTL           cid 42  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x4a head 0x4a
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x191 head 0x191
+    fifo item 380: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA12_CNTL          cid 43  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x4a head 0x4a
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x191 head 0x191
+    fifo item 381: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA13_CNTL          cid 44  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x4a head 0x4a
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x191 head 0x191
+    fifo item 382: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA14_CNTL          cid 45  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x4a head 0x4a
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x191 head 0x191
+    fifo item 383: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA15_CNTL          cid 46  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x29c head 0x29c
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x23b head 0x23b
+    fifo item 384: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA16_CNTL          cid 47  edge 0  flags 0x200 (packet) ref 4
+    apps  OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x29c head 0x29c
+    modem OPENED   DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 1  tail 0x23b head 0x23b
+    fifo item 385: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: both OPENED (adoptable as is)
+  DATA40_CNTL          cid 48  edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 386: 16384 bytes, 8192 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+channel table item 266 at +0x598b8, 2048 bytes (64 entries)
+  DATA23_CNTL          cid 0   edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 202: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA24_CNTL          cid 1   edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 203: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA25_CNTL          cid 2   edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 204: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+  DATA26_CNTL          cid 3   edge 0  flags 0x200 (packet) ref 3
+    apps  CLOSED   DSR 0 CTS 0 CD 0 RI 0  fHEAD 0 fTAIL 0 fSTATE 0 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    modem OPENING  DSR 1 CTS 1 CD 1 RI 0  fHEAD 0 fTAIL 0 fSTATE 1 fBLOCKREADINTR 0  tail 0x0 head 0x0
+    fifo item 205: 2048 bytes, 1024 each way; pending to modem 0, from modem 0
+    verdict: apps CLOSED, modem OPENING
+smsm item 85, 32 bytes: [0]=0x08000009 [1]=0x08008009 [2]=0x08000041 [3]=0x00000000 [4]=0x00000000 [5]=0x00000000 [6]=0x00000000 [7]=0x00000000   (0 apps, 1 modem)
+smsm intr mask item 333, 160 bytes: 00000000 01804842 00001040 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+smp2p item 427: not allocated
+smp2p item 428: magic 0x504d5324 version/features 0x00000101 local pid 0 remote pid 1 entries 1/16 flags 0x00000000
+  entry master-kernel    value 0x00000000
+smp2p item 435: magic 0x504d5324 version/features 0x00000101 local pid 1 remote pid 0 entries 2/16 flags 0x00000000
+  entry smp2p            value 0x00000000
+  entry slave-kernel     value 0x00000006
+smp2p item 436: not allocated
+item 421 (SSR reason, modem), 80 bytes: "SFR Init: wdog or kernel error suspected."
+item 6 (DIAG error message), 200 bytes: ""
+item 408 (error crash log): not allocated

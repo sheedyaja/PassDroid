@@ -1,0 +1,196 @@
+# Part 13: heat
+
+## State found (2026-12-14, boot 58, Android up ~15 min, on cable power, battery full)
+
+- CPU idle works: `qcom_spm` cpuidle, states WFI and `cpu-spc`; cores 1-3 use `cpu-spc`, core 0 only WFI
+  (as usual on mainline msm8974). `cpuidle.off` is no longer on the command line.
+- cpufreq `schedutil`, 300 MHz - 2.19 GHz; the Krait rail scales (800 mV at 300 MHz, 985 mV at 2.19 GHz).
+- GPU devfreq scales (27 MHz at idle). Wi-Fi power save on.
+- **The CPU limit acts too late.** The mainline msm8974 DT binds the cpufreq cooling devices only to the 108 C and
+  110 C trips; the 75 C trip has none. `bb10_spf2` caps only on hot events (>= 96 C). Under load (YouTube, 2+ cores)
+  the cores ran at 2.19 GHz and 86-88 C, and reached 100 C before the first cap.
+- Near idle, all sensors read 60-68 C (charging, warm room); the thermal-sensor IRQ fired about 200/s only while the
+  temperature crossed trips (0/s otherwise).
+
+## Reference: BBAndroids Passport kernel (Qualcomm msm8974.dtsi `qcom,msm-thermal`)
+
+limit-temp 60 C, hysteresis 10, poll 250 ms, freq-step 2; core-limit-temp 80 C (cores 1-3 off); hotplug 110 C.
+Their kernel (3.4) has suspend and full power collapse, so their phone idles cooler. Code is 3.4 only; only the
+numbers are taken.
+
+## Test: `qthermal.sh` (userspace, sysfs only)
+
+Same rule as msm_thermal (down 2 frequency steps every 250 ms at or above LIMIT, up one step below LIMIT-HYST),
+written to `scaling_max_freq`; no core offline (hotplug under BB10's TZ is not tried).
+
+- LIMIT 60 / HYST 10: CPU 87 C -> 66 C, but the clock stayed at 300 MHz (the phone does not get below 60 C while
+  charging): too slow.
+- LIMIT 70 / HYST 8: under load 64-68 C at 1.19-1.73 GHz; near idle the full 2.19 GHz stays available.
+
+Next: run `qthermal.sh 70 8` from init in the image (needs an image change and a card write), then look at core 0
+deep idle and suspend.
+
+## In the image (2026-12-14): `kx.qthermal=` in init-wrapper
+
+- `parts/02-boot-glue/qthermal` (busybox sh) is installed as `/sbin/qthermal`; init-wrapper starts it just before the
+  hand-over in its own mount namespace from a tmpfs (as the live log copier), so it keeps the initrd's /sys and
+  survives Android's first stage. `kx.qthermal=N` sets the limit (50-95 C, default 70); `kx.qthermal=0` turns it off.
+  Poll 1 s (busybox `sleep` with a fraction is not proven), hysteresis 8 C.
+- Staged on BB10 (/var/rootdata/linux/android): initrd.xz = the phone's own 1 MiB firmware archive + the new initrd
+  (cksum 1194520839 3180592); android.dtb: only `linux,initrd-end` 0x124082f0 -> 0x12408830. Backups:
+  `*.pre-qthermal` next to them; sums.txt rewritten.
+
+### Fix (boots 59-60): the limiter had no /sys
+
+Boots 59 and 60 started qthermal ("thermal: qthermal limit 70 C"), but it never limited: the CPU still reached 96 C.
+Its namespace had no /sys at all: the initrd's mounts are shared, so init-wrapper's unmount of /sys before the
+hand-over also reached the copied namespace. Now the child runs `mount --make-rprivate /` first and mounts its own
+sysfs in its tmpfs (`qthermal <tmpfs>/sys`). Tested on the phone with the initrd's busybox: own sysfs readable,
+no mount visible in Android's namespace, and with 4 busy cores the CPU held 67-68 C at 960 MHz.
+Both boots 59 and 60 then reset at about 90 s with the known silent-reset code; boots 55-58 (no qthermal) did not.
+Watch this: if the reset follows the new image, restore the `*.pre-qthermal` files on BB10.
+
+### Graded control (boot 61 test)
+
+Boot 61 ran past the reset window with the private-sysfs limiter, but at startup the CPU still reached 97-99 C:
+Krait heats from 70 to 97 C within a second or two, so a 1 s poll is too slow. A 250 ms poll with 2 steps down at
+LIMIT ran to the floor (300 MHz) before the sensors reacted. Now, every 250 ms: at LIMIT+8 or more, 2 steps down;
+LIMIT..LIMIT+8, one step down a second; below LIMIT-HYST (HYST 4), one step up a second; in between, hold.
+Phone test, 4 cores fully busy for 30 s: peak 71 C, then 67-69 C at 600-960 MHz; 25 s after the load: 62 C and
+2.19 GHz again.
+
+### The limiter heated the CPU itself (fixed)
+
+Boot 63 ran over 57 minutes without a reset and with no bb10_spf2 event, but `top` showed qthermal at 29% CPU
+(21 min of CPU time): every 250 ms it started 4 `cat` processes and a `sleep`. It now reads the sensors with the
+shell's built-in `read` (no new process): 1.4% CPU on the phone.
+
+### Next: the kernel does the limiting (dt-trip70.py)
+
+On boot 67 (on battery) the boot copy of qthermal took 30-90% of one core again (own + child time, measured from
+/proc/PID/stat over 10 s) while the CPU ran at 960 MHz; reading the sensors from a shell script is too expensive
+on this phone. The staged dtb already has a passive trip0 (75 C) in each cpuN-thermal zone with no cooling map.
+`dt-trip70.py` makes it 70 C (hysteresis 4 C), adds a map to the cpufreq cooling devices (states 0..10 of 12),
+and sets kx.qthermal=0. The kernel's step_wise governor then polls every 250 ms with no user-space cost.
+Not yet staged/tested.
+
+### Boot 69 (2026-12-15): kernel trip live; GPU runtime PM saves ~80 mA
+
+- dt-trip70 staged: cpu0-3 trip0 = 70 C passive with the cpufreq cooling map; qthermal off. Boot 68 (first with
+  it) reset at ~50 s (PMIC 0x88010200, log ends at hwcomposer start, nothing thermal before); boot 69 with the
+  same image ran normally, so not counted against the dtb yet.
+- GPU `power/control` on -> auto (phone, screen on, idle, 20 s averages): 552 / 537 mA on vs 466 / 469 mA auto
+  (GPU runtime-suspended). Upstream needed `on` (lockups with 66 ms autosuspend), so it is tried live with a
+  3000 ms delay before init.passport.rc changes.
+- Ruled out by measurement: L2 clock (1728 vs 384 MHz: no change), CPU clock cap (2.19 GHz / 960 / 300 MHz: no
+  change at idle), screen (on 521 / off 482 mA), radio (airplane mode: -50 mA), keypad backlight block KPDBL
+  (0xe200 on PMIC slave 1) is not what lights the keyboard.
+
+## GPU runtime suspend, measured again (boot 73, 2026-12-15)
+
+Battery current, 12 samples over 60 s each, GPU power/control `on` vs `auto` (autosuspend 3000 ms), data driver
+loaded, Wi-Fi on:
+- screen on, idle: 470 vs 461 mA (the GPU stays active while the screen is on);
+- screen off: 444 vs 425 mA (screen-off key had no effect) and 406 vs 390 mA (power key; GPU suspended).
+The saving is about 16-19 mA, not the 80 mA of the first test (that one was not a like-for-like pair). It is
+small; the upstream lockup risk of `auto` stays, so init.passport.rc keeps `on` until a long run on `auto` is clean.
+
+## Android suspend (s2idle), first tests (boots 73-74, 2026-12-15)
+
+- Blockers: `passport-no-suspend` (init.passport.rc); during s2idle the hand-off driver's timers stop, so the
+  PMIC pets stop (BB10 reset ~100 s later) and the 240 s TZ kick falls behind (jiffies do not count sleep).
+- Boot 73: release the lock, 40 s s2idle with an RTC wake alarm: never returned (card log ends at
+  "PM: suspend entry", "Filesystems sync"); PMIC reset to BB10 (0x88100400).
+- Boot 74, `pm_test`: freezer, devices and platform levels all suspend and resume cleanly (processors and core are
+  not supported for s2idle).
+- Boot 74, CPU idle state cpu-spc disabled on all cores (WFI only): 10 s s2idle, woken by the RTC alarm (IRQ 34,
+  pm8xxx_rtc_alarm), clean resume. Three more sleeps of 40 s returned too; other interrupts ended them after
+  16-19 s. So the hang comes from cores 1-3 power-collapsing (SPC) during s2idle, not from drivers or the wake.
+- Saving in WFI-only s2idle: battery counter 225 mA awake (120 s) vs 217 mA asleep (58 s): within the gauge's
+  500 uAh step, so no clear gain. The real gain needs the deep path (SPC, RPM sleep set, XO shutdown), which
+  hangs today. Not enabled; init.passport.rc keeps the lock.
+
+### Deep idle during s2idle (boot 74, later the same day)
+
+- With cpu-spc allowed on cores 1-3 (the kernel keeps CPU0 in WFI with a live tick during a system sleep, so the
+  hand-off pets continue), s2idle works: 5 + 3 + 8 RTC-woken sleeps, up to 28 s each, all resumed cleanly, with
+  timer_migration 0 and 1 alike. So the boot 73 hang is not deep idle itself. Boot 73 differed: GPU power/control
+  was `auto` (runtime suspended) and the screen had been turned off with the power key before the sleep.
+- Wake sources seen: IRQ 34 (pm8xxx RTC alarm) and IRQ 43 (tsens, fc4a9000.thermal-sensor), which ends many
+  sleeps after 2-4 s. The screen goes off and on with each sleep (display suspended).
+- Saving, battery counter (USB cable in, so net battery drain): 170 mA awake (180 s) vs 155 mA in a 185 s loop of
+  23 sleeps. About 15 mA: the CPUs are not the drain. The rest needs the whole-SoC sleep (L2 off, RPM sleep set,
+  XO shutdown), which mainline MSM8974 does not do here.
+
+## Awake drain survey (boot 74, 2026-12-15)
+
+Idle, screen on, debugfs summaries (kept local):
+- GPU: `control=on` holds runtime PM forbidden, oxili_gfx3d_clk 450 MHz, mmpll1 1167 MHz, and a 4.6 GB/s
+  interconnect vote (mas_graphics_3d -> EBI ch0 and OCMEM) while the GPU raises 0 interrupts/s.
+- Display: MDSS interrupt 60/s (vblank always on); mdp_clk 320 MHz.
+- mmc1 (Wi-Fi SDIO, f9864900) ~55 interrupts/s with power save on; pausing the card log writers did not change it.
+- Krait L2 1728 MHz (ruled out before), CE1 clocks held for the TZ kick.
+- Measurement error found: six stale Mac-side live-log loops (from earlier boots) polled the phone over Wi-Fi
+  every few seconds, plus four `logcat -b all` streams. Stopped; earlier idle numbers included that load.
+- With the USB cable in, net battery current is ~120-130 mA and drifts more than the effects (GPU auto -4 mA,
+  log writers paused -3 mA). The next A/B runs need battery only.
+
+### Battery-only A/B (boot 74, cable out, screen on, idle, 50 s per step, alternating)
+
+| step | GPU on | GPU auto (3 s) |
+|---|---|---|
+| 1 | 528 mA | 516 mA |
+| 2 | 531 mA | 499 mA |
+| 3 | 521 mA | 495 mA |
+| later | | 505, (581 outlier) |
+
+- GPU auto saves about 23 mA (mean 527 vs 504). Under `auto` the GPU is still woken from time to time (status
+  active in 2 of 4 steps), so the 4.6 GB/s bus vote returns now and then.
+- Pausing the card log writers (C steps: 520, 511 mA) shows no saving beyond the noise.
+- Idle with the screen on is ~520 mA on battery; GPU, CPU caps, L2 clock and card logging together explain only
+  ~30 mA of it. The bulk is elsewhere (radio/LTE, Wi-Fi, rails and clocks left on by BB10, keyboard light).
+
+### Big blocks on battery (boot 74, 50 s steps)
+
+base 568 / data off 511 / base 519 / modem LPM not applied (passport-radio rc 1: the RIL holds /dev/smdcntl0) /
+base 520 / Wi-Fi off 554 / base 690 (Wi-Fi reconnecting) / screen off 576 / base 644 mA.
+- Step-to-step noise is +-50 mA (radio and Wi-Fi activity), larger than most effects; only screen off (~-70 mA
+  against the next base) stands out. Mobile data off is within the noise.
+- CPU at idle over 40 s (top): 1 % user, 2 % sys, 396 % idle. The CPUs are not the drain: ~500 mA flows with idle
+  cores, so it is held hardware (rails at active corners, DDR bus votes, radio, Wi-Fi, panel, keyboard light).
+
+### RPM state and bus votes (boot 74, read only)
+
+- qcom_stats: vmin count 0, xosd (XO shutdown) count 0 for the whole boot: the SoC never reaches its sleep floor.
+- RPM master stats: APSS (apps) shutdown count 0, active cores 0x1 (the apps side never hands off to the RPM sleep
+  set; mainline has no L2 power collapse / MPM handshake here). MPSS (modem) 234 shutdowns, active now; LPSS (ADSP)
+  67 shutdowns; PRONTO 0 (unused: Wi-Fi and BT are on the BCM4339).
+- Rails as the kernel sees them: CX s1 1050 mV, MX s2 1020 mV (nominal corners), Krait s5-s8 800-985 mV.
+- GPU bus vote: a3xx_gpu_init sets a static peak of fast_rate x 8 = 4.624 GB/s on the EBI and OCMEM paths
+  (a3xx_gpu.c:772), held whenever the GPU is powered, while GPU devfreq idles at 27 MHz. That alone keeps BIMC near
+  578 MHz; MDP needs 1.6 GB/s. Scaling the vote with the devfreq frequency would give the GPU-auto saving
+  (~23 mA) also while the GPU is powered but idle.
+- Conclusion: the ~500 mA awake floor is the SoC held in its active set (no XO shutdown, no Vmin) plus radio, Wi-Fi
+  and panel. Large savings need the whole-SoC sleep path; the remaining awake fixes are worth ~20-30 mA each.
+
+## Boot 75 (2026-12-15): GPU bus-vote kernel, and the throttling trap
+
+- Kernel = zImage-5 + `gpu-pm/04-a3xx-gpu-bus-vote.patch` (staged as 2405524227 8057912; old one kept as
+  zImage.pre-bw). After GPU work the clock falls to 27 MHz and the votes follow: mas_graphics_3d 216 MB/s,
+  slv_ebi_ch0 peak 1.6 GB/s (MDP) instead of 4.6 GB/s. 451 GPU clock changes in a swipe test, no GPU errors.
+- Found after boot: every CPU zone at 74-75 C, all four cores capped at 600 MHz by the 70 C trip, load average 24.8
+  (Google Play services 94 %, YouTube background update 63 %, Play Store 37 %, system_server 34 %). The SoC sensors
+  read 69-75 C while the battery reads 35 C: the heat leaves the die badly.
+- Live test: trip0 80 C on cpu0-3 and scaling_max_freq 1728000 (940 mV instead of 985 mV on the shared Krait rail).
+  In 3 min: load 13.5 -> 1.0, cpu0 66 -> 60 C, cores free between 300 and 1728 MHz. The 600 MHz cap made the
+  post-boot work last longer and kept the die hot; a ceiling below the trip finishes the work and cools down.
+
+## Boot 76 (2026-12-15): 80 C trip and 1728 MHz ceiling made permanent
+
+- android.dtb from `dt-trip80.py` (old one kept as android.dtb.pre-trip80); vendor v50 = v49 + the ceiling in
+  init.passport.rc `on boot`. Both active after boot: trip0 80000 on cpu0-3, scaling_max_freq 1728000.
+- The post-boot burst (load 25) still reached 80 C and the step_wise governor went to state 10 (600 MHz) for about
+  1 min. Then 71 C, the ceiling took over, and in 80 s the load fell from 19 to 5 and cpu0 to 62 C. At 70 C the
+  same burst kept the cores at 600 MHz for many minutes (boot 75).
+- Open: the cooling map jumps straight to its last state; a smaller upper limit (for example state 6) or a
+  delay of Play services work after boot may avoid the 600 MHz minute.

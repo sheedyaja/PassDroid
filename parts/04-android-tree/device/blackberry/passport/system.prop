@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright The bb2droid Authors
+# Adapted for the BlackBerry Passport (part 04, 2026-12-10) from bb2droid devices/classic/android/device/system.prop.
+# The Classic's 3.4-kernel properties (ro.kernel.ebpf.supported=false, debug.fdsan for old blobs, iorapd off) are
+# gone: the Passport kernel has eBPF and runs no blobs.
+#
+# BlackBerry Passport: properties that go to /system/build.prop.
+
+# Binary XML off [b2d]: text XML in /data/system, readable when debugging from a copy of the card.
+persist.sys.binary_xml=false
+
+# ART: dex2oat swap off [b2d]. The first boot compiles from a microSD card; swap files there would be slow.
+dalvik.vm.dex2oat-swap=false

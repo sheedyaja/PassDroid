@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * BlackBerry Passport (SQW100) camera fragment: CAMSS + CCI, everything
+ * disabled. Include at the end of the Passport dts, after the PM8941 RPM
+ * regulators are defined (needs labels pm8941_l2 and tlmm, which the
+ * mainline qcom-msm8974*.dtsi / board dts provide).
+ *
+ * Needs the &camss node from camss-msm8974.patch (qcom-msm8974.dtsi).
+ * The &cci node with i2c-bus@0 / i2c-bus@1 already exists in mainline
+ * qcom-msm8974.dtsi (cci@fda0c000, GIC SPI 50, gpio19/20 and gpio21/22).
+ *
+ * UNVERIFIED (see NOTES.md):
+ *  - which CSIPHY each sensor is wired to, and the data-lane order
+ *  - which MCLK (gpio15..18) and which CCI bus each sensor uses
+ *  - sensor I2C addresses, reset/standby GPIOs and power rails
+ *  - there is no mainline driver for Sony IMX135 or Aptina A2030; the
+ *    compatibles below are placeholders, so the sensor nodes must stay
+ *    disabled until drivers exist.
+ */
+
+&tlmm {
+	cam_mclk0_default: cam-mclk0-default-state {
+		pins = "gpio15";
+		function = "cam_mclk0";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_mclk1_default: cam-mclk1-default-state {
+		pins = "gpio16";
+		function = "cam_mclk1";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&camss {
+	/* 1.2 V MIPI analog rail (always-on on the Passport). UNVERIFIED: downstream may use L12. */
+	vdda-supply = <&pm8941_l2>;
+
+	status = "disabled";
+
+	ports {
+		/* Rear: Sony IMX135, 4 lanes, assumed on CSIPHY0 */
+		port@0 {
+			reg = <0>;
+
+			csiphy0_ep: endpoint {
+				data-lanes = <0 2 3 4>;
+				bus-type = <4>; /* MEDIA_BUS_TYPE_CSI2_DPHY */
+				remote-endpoint = <&imx135_ep>;
+			};
+		};
+
+		/* Front: Aptina A2030 2 MP, 1 lane, assumed on CSIPHY1 */
+		port@1 {
+			reg = <1>;
+
+			csiphy1_ep: endpoint {
+				data-lanes = <0>;
+				bus-type = <4>;
+				remote-endpoint = <&a2030_ep>;
+			};
+		};
+	};
+};
+
+&cci {
+	status = "disabled";
+};
+
+&cci_i2c0 {
+	/* Placeholder: no mainline IMX135 driver yet */
+	rear_camera: camera@10 {
+		compatible = "sony,imx135";
+		reg = <0x10>;
+
+		clocks = <&mmcc CAMSS_MCLK0_CLK>;
+		clock-names = "xclk";
+		assigned-clocks = <&mmcc CAMSS_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		pinctrl-0 = <&cam_mclk0_default>;
+		pinctrl-names = "default";
+
+		/* reset-gpios, avdd/dvdd/dovdd supplies: UNKNOWN */
+
+		status = "disabled";
+
+		port {
+			imx135_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <450000000>;
+				remote-endpoint = <&csiphy0_ep>;
+			};
+		};
+	};
+};
+
+&cci_i2c1 {
+	/* Placeholder: no mainline A2030 driver; I2C address UNKNOWN */
+	front_camera: camera@36 {
+		compatible = "aptina,a2030";
+		reg = <0x36>;
+
+		clocks = <&mmcc CAMSS_MCLK1_CLK>;
+		clock-names = "xclk";
+		assigned-clocks = <&mmcc CAMSS_MCLK1_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		pinctrl-0 = <&cam_mclk1_default>;
+		pinctrl-names = "default";
+
+		status = "disabled";
+
+		port {
+			a2030_ep: endpoint {
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <384000000>;
+				remote-endpoint = <&csiphy1_ep>;
+			};
+		};
+	};
+};

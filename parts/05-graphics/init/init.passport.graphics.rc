@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport graphics (part 05). Installed as /vendor/etc/init/init.passport.graphics.rc.
+#
+# FD_MESA_DEBUG=inorder: upstream Passport Linux runs every GL client with it, because GTK4 apps flicker with
+# freedreno batch reordering on this GPU (upstream image/mk-rootfs.sh, environment.d/90-passport.conf).
+# Android is a different client mix, so this is a starting point, not a measured need: drop it if a test shows
+# no flicker without it. init's "export" puts it in the environment of every process started afterwards
+# (zygote, so every app, SurfaceFlinger, the HALs).
+on early-init
+    export FD_MESA_DEBUG inorder

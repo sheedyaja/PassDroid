@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// BlackBerry Passport, part 07: overlay of the Wi-Fi module's resources (com.android.wifi.resources).
+runtime_resource_overlay {
+    name: "PassportWifiOverlay",
+    vendor: true,
+}

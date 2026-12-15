@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport rear camera (part 13): one module load per boot, after boot completed, only when the user
+# turned it on with persist.vendor.passport.camera=1 (off by default: every camera start on the bring-up could
+# hang the phone). Off again: setprop persist.vendor.passport.camera 0, then restart.
+on property:sys.boot_completed=1 && property:persist.vendor.passport.camera=1
+    start vendor.passport-camera
+
+service vendor.passport-camera /system/bin/sh /vendor/bin/passport-camera.sh
+    user root
+    group root camera
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+# libcamera looks for cameras only when it starts (no udev): restart the provider once the sensor is up.
+# cameraserver sees the provider come back and lists the camera. Without the HAL the service does not exist.
+on property:vendor.passport.camera.up=1
+    restart vendor.camera-provider-2-4

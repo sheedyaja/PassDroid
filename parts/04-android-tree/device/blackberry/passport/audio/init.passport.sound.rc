@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport sound (part 08): one sound start per boot, after boot completed, only when the user turned it on
+# with persist.vendor.passport.sound=1 (off by default: a failed start can hang the phone). Off again:
+# setprop persist.vendor.passport.sound 0, then restart. Android volumes are not touched here.
+on property:sys.boot_completed=1 && property:persist.vendor.passport.sound=1
+    start vendor.passport-sound
+
+service vendor.passport-sound /system/bin/sh /vendor/bin/passport-sound.sh
+    user root
+    group root audio
+    seclabel u:r:su:s0
+    disabled
+    oneshot

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport power key: input device "kpwr-poll" (launcher/modules/kpwr-poll/kpwr-poll.c, an out-of-tree
+# read-only module that polls PM8941 PON_RT_STS every 100 ms and reports KEY_POWER). Installed as
+# /vendor/usr/keylayout/kpwr-poll.kl
+# On the user's phone the power button is dead (HANDOFF.md, "This phone"), so this device sends nothing there;
+# the file is for Passports with a working button. Power on that phone is Backspace+P (passport-keys.kl).
+# A press shorter than the 100 ms poll can be missed (the module reports changes between samples only).
+# No WAKE flag needed: PhoneWindowManager wakes on POWER itself (interceptPowerKeyDown, android-12.1.0_r27).
+key 116   POWER

@@ -1,0 +1,376 @@
+diff --git a/src/android/camera_capabilities.cpp b/src/android/camera_capabilities.cpp
+index 00976f9..2902dee 100644
+--- a/src/android/camera_capabilities.cpp
++++ b/src/android/camera_capabilities.cpp
+@@ -502,7 +502,14 @@ int CameraCapabilities::initializeStreamConfigurations()
+ 	 * \todo JPEG - Adjust the maximum available resolution by taking the
+ 	 * JPEG encoder requirements into account (alignment and aspect ratio).
+ 	 */
+-	const Size maxRes = cfg.size;
++	/*
++	 * Passport: the soft ISP is fast only with the sensor's 2x2 binned
++	 * mode (2096x1560, about 16 fps). The full mode needs more camss raw
++	 * buffers than the CMA pool gives and its gralloc stride does not match.
++	 * Cap the output at 2048x1536, the largest 64-aligned 4:3 size of the
++	 * binned mode.
++	 */
++	const Size maxRes = cfg.size.boundedTo(Size(2048, 1536));
+ 	LOG(HAL, Debug) << "Maximum supported resolution: " << maxRes;
+ 
+ 	/*
+@@ -1349,7 +1356,11 @@ int CameraCapabilities::initializeStaticMetadata()
+ 		unsigned int fps =
+ 			static_cast<unsigned int>(floor(1e9 / entry.minFrameDurationNsec));
+ 
+-		if (entry.androidFormat != HAL_PIXEL_FORMAT_BLOB && fps < 30)
++		/*
++		 * Passport: the soft ISP gives 15-23 fps, never 30. Keep YUV
++		 * streams down to 10 fps (no CTS on this phone).
++		 */
++		if (entry.androidFormat != HAL_PIXEL_FORMAT_BLOB && fps < 10)
+ 			continue;
+ 
+ 		/*
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index 96ed19a..d904048 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -641,6 +641,48 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 		streamConfigs.push_back(std::move(streamConfig));
+ 	}
+ 
++	/*
++	 * Passport: the simple pipeline with the soft ISP produces one processed
++	 * stream only. Keep the largest NV12 stream as the libcamera stream and
++	 * produce every smaller NV12 stream from it with the YUV post-processor
++	 * (down-scaling).
++	 */
++	{
++		auto largest = streamConfigs.end();
++		for (auto it = streamConfigs.begin(); it != streamConfigs.end(); ++it) {
++			if (it->config.pixelFormat != formats::NV12)
++				continue;
++			if (largest == streamConfigs.end() ||
++			    it->config.size.width * it->config.size.height >
++			    largest->config.size.width * largest->config.size.height)
++				largest = it;
++		}
++		if (largest != streamConfigs.end()) {
++			Camera3StreamConfig main = *largest;
++			std::vector<Camera3StreamConfig> merged;
++			for (auto it = streamConfigs.begin(); it != streamConfigs.end(); ++it) {
++				if (it == largest)
++					continue;
++				const Size &sz = it->config.size;
++				if (it->config.pixelFormat != formats::NV12 ||
++				    sz.width > main.config.size.width ||
++				    sz.height > main.config.size.height) {
++					merged.push_back(*it);
++					continue;
++				}
++				main.streams[0].stream->usage |= GRALLOC_USAGE_SW_READ_OFTEN;
++				for (auto &s : it->streams) {
++					s.stream->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
++					main.streams.push_back({ s.stream, CameraStream::Type::Mapped });
++				}
++				LOG(HAL, Info) << "Stream " << sz << " scaled from "
++					       << main.config.size;
++			}
++			merged.insert(merged.begin(), std::move(main));
++			streamConfigs = std::move(merged);
++		}
++	}
++
+ 	/* Now handle the MJPEG streams, adding a new stream if required. */
+ 	if (jpegStream) {
+ 		CameraStream::Type type;
+diff --git a/src/android/mm/generic_camera_buffer.cpp b/src/android/mm/generic_camera_buffer.cpp
+index 4aeb254..d3a8ba3 100644
+--- a/src/android/mm/generic_camera_buffer.cpp
++++ b/src/android/mm/generic_camera_buffer.cpp
+@@ -8,6 +8,7 @@
+ #include "../camera_buffer.h"
+ 
+ #include <sys/mman.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ 
+ #include <libcamera/base/log.h>
+@@ -47,6 +48,8 @@ private:
+ 	};
+ 
+ 	void map();
++	bool readCrosGralloc(buffer_handle_t h, const PixelFormatInfo &info,
++			     const Size &size);
+ 
+ 	int fd_;
+ 	int flags_;
+@@ -70,6 +73,19 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 		return;
+ 	}
+ 
++	const unsigned int numPlanes = info.numPlanes();
++	planeInfo_.resize(numPlanes);
++
++	/*
++	 * Passport: minigbm (cros_gralloc) gives each plane its own fd (a dup of
++	 * one dmabuf) and stores the real plane layout in the handle. Read it
++	 * when the handle carries the cros_gralloc magic.
++	 */
++	if (readCrosGralloc(camera3Buffer, info, size))
++		return;
++	if (error_)
++		return;
++
+ 	/*
+ 	 * As Android doesn't offer an API to query buffer layouts, assume for
+ 	 * now that the buffer is backed by a single dmabuf, with planes being
+@@ -101,9 +117,6 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 		return;
+ 	}
+ 
+-	const unsigned int numPlanes = info.numPlanes();
+-	planeInfo_.resize(numPlanes);
+-
+ 	unsigned int offset = 0;
+ 	for (unsigned int i = 0; i < numPlanes; ++i) {
+ 		const unsigned int planeSize = info.planeSize(size, i);
+@@ -124,6 +137,85 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 	}
+ }
+ 
++/*
++ * Layout of minigbm's cros_gralloc_handle (packed, after native_handle_t):
++ * fds[5], strides[4], offsets[4], sizes[4], id, width, height, format,
++ * tiling, format_modifier (2 ints), use_flags (2 ints), magic, pixel_stride,
++ * droid_format, usage, num_planes, ...
++ */
++namespace {
++constexpr int kCrosFds = 0;
++constexpr int kCrosStrides = 5;
++constexpr int kCrosOffsets = 9;
++constexpr int kCrosSizes = 13;
++constexpr int kCrosMagic = 26;
++constexpr int kCrosNumPlanes = 30;
++constexpr uint32_t kCrosMagicValue = 0xABCDDCBA;
++} /* namespace */
++
++bool CameraBuffer::Private::readCrosGralloc(buffer_handle_t h,
++					    const PixelFormatInfo &info,
++					    const Size &size)
++{
++	if (h->numFds + h->numInts <= kCrosNumPlanes)
++		return false;
++	if (static_cast<uint32_t>(h->data[kCrosMagic]) != kCrosMagicValue)
++		return false;
++
++	const unsigned int numPlanes = planeInfo_.size();
++	const unsigned int crosPlanes = h->data[kCrosNumPlanes];
++	if (crosPlanes != numPlanes || static_cast<int>(numPlanes) > h->numFds) {
++		error_ = -EINVAL;
++		LOG(HAL, Error) << "gralloc planes " << crosPlanes
++				<< " != format planes " << numPlanes;
++		return false;
++	}
++
++	fd_ = h->data[kCrosFds];
++	struct stat st0;
++	if (fd_ < 0 || fstat(fd_, &st0) < 0) {
++		error_ = -EINVAL;
++		LOG(HAL, Error) << "No valid file descriptor";
++		return false;
++	}
++	for (unsigned int i = 1; i < numPlanes; ++i) {
++		struct stat st;
++		const int fd = h->data[kCrosFds + i];
++		if (fd < 0 || fstat(fd, &st) < 0 || st.st_ino != st0.st_ino ||
++		    st.st_dev != st0.st_dev) {
++			error_ = -EINVAL;
++			LOG(HAL, Error) << "Planes in different dmabufs are not supported";
++			return false;
++		}
++	}
++
++	bufferLength_ = lseek(fd_, 0, SEEK_END);
++	if (bufferLength_ < 0) {
++		error_ = -errno;
++		LOG(HAL, Error) << "Failed to get buffer length";
++		return false;
++	}
++
++	for (unsigned int i = 0; i < numPlanes; ++i) {
++		planeInfo_[i].stride = h->data[kCrosStrides + i];
++		planeInfo_[i].offset = h->data[kCrosOffsets + i];
++		planeInfo_[i].size = h->data[kCrosSizes + i];
++
++		if (planeInfo_[i].stride != info.stride(size.width, i, 1u))
++			LOG(HAL, Warning) << "Plane " << i << " gralloc stride "
++					  << planeInfo_[i].stride << " != "
++					  << info.stride(size.width, i, 1u);
++
++		if (bufferLength_ < planeInfo_[i].offset + planeInfo_[i].size) {
++			error_ = -EINVAL;
++			LOG(HAL, Error) << "Plane " << i << " is out of buffer";
++			return false;
++		}
++	}
++
++	return true;
++}
++
+ CameraBuffer::Private::~Private()
+ {
+ }
+diff --git a/src/android/mm/generic_frame_buffer_allocator.cpp b/src/android/mm/generic_frame_buffer_allocator.cpp
+index 1e979b3..d6f9267 100644
+--- a/src/android/mm/generic_frame_buffer_allocator.cpp
++++ b/src/android/mm/generic_frame_buffer_allocator.cpp
+@@ -6,6 +6,11 @@
+  */
+ 
+ #include <dlfcn.h>
++#include <fcntl.h>
++#include <stdlib.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++#include <linux/dma-heap.h>
+ #include <memory>
+ #include <vector>
+ 
+@@ -64,6 +69,84 @@ private:
+ 	struct alloc_device_t *allocDevice_;
+ 	const buffer_handle_t handle_;
+ };
++/*
++ * Passport: the only gralloc0 module is gralloc.default.so, which cannot
++ * allocate YUV. HAL-internal buffers are used by the CPU only (soft ISP, YUV
++ * scaler, JPEG encoder), so take them from the system dma-heap and wrap the fd
++ * in a plain native handle.
++ */
++class DmaHeapFrameBufferData : public FrameBuffer::Private
++{
++	LIBCAMERA_DECLARE_PUBLIC(FrameBuffer)
++
++public:
++	DmaHeapFrameBufferData(native_handle_t *handle,
++			       std::span<const FrameBuffer::Plane> planes)
++		: FrameBuffer::Private(planes), handle_(handle)
++	{
++	}
++
++	~DmaHeapFrameBufferData() override
++	{
++		close(handle_->data[0]);
++		free(handle_);
++	}
++
++private:
++	native_handle_t *handle_;
++};
++
++std::unique_ptr<HALFrameBuffer>
++allocateDmaHeap(const PixelFormat &pixelFormat, const Size &size)
++{
++	const auto &info = PixelFormatInfo::info(pixelFormat);
++	if (!info.isValid())
++		return nullptr;
++
++	std::vector<FrameBuffer::Plane> planes(info.numPlanes());
++	size_t total = 0;
++	for (unsigned int i = 0; i < planes.size(); ++i)
++		total += info.planeSize(size, i);
++
++	int heap = open("/dev/dma_heap/system", O_RDONLY | O_CLOEXEC);
++	if (heap < 0) {
++		LOG(HAL, Error) << "Cannot open the system dma-heap: " << errno;
++		return nullptr;
++	}
++	struct dma_heap_allocation_data data = {};
++	data.len = total;
++	data.fd_flags = O_RDWR | O_CLOEXEC;
++	int ret = ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &data);
++	close(heap);
++	if (ret < 0) {
++		LOG(HAL, Error) << "dma-heap allocation of " << total
++				<< " bytes failed: " << errno;
++		return nullptr;
++	}
++
++	native_handle_t *handle = static_cast<native_handle_t *>(
++		calloc(1, sizeof(native_handle_t) + sizeof(int)));
++	handle->version = sizeof(native_handle_t);
++	handle->numFds = 1;
++	handle->numInts = 0;
++	handle->data[0] = data.fd;
++
++	SharedFD fd{ static_cast<int>(data.fd) };
++	size_t offset = 0;
++	for (unsigned int i = 0; i < planes.size(); ++i) {
++		planes[i].fd = fd;
++		planes[i].offset = offset;
++		planes[i].length = info.planeSize(size, i);
++		offset += planes[i].length;
++	}
++
++	LOG(HAL, Debug) << "dma-heap buffer " << size << " " << pixelFormat
++			<< ", " << total << " bytes";
++
++	return std::make_unique<HALFrameBuffer>(
++		std::make_unique<DmaHeapFrameBufferData>(handle, planes),
++		handle);
++}
+ } /* namespace */
+ 
+ class PlatformFrameBufferAllocator::Private : public Extensible::Private
+@@ -112,10 +195,31 @@ PlatformFrameBufferAllocator::Private::allocate(int halPixelFormat,
+ 		}
+ 	}
+ 
++	{
++		const PixelFormat pf =
++			cameraDevice_->capabilities()->toPixelFormat(halPixelFormat);
++		if (pf == formats::NV12 || pf == formats::MJPEG)
++			return allocateDmaHeap(pf == formats::MJPEG ? formats::NV12 : pf, size);
++	}
++
+ 	int stride = 0;
+ 	buffer_handle_t handle = nullptr;
+ 	int ret = allocDevice_->alloc(allocDevice_, size.width, size.height,
+ 				      halPixelFormat, usage, &handle, &stride);
++	if (ret) {
++		/*
++		 * Passport: minigbm's gralloc0 path refuses some camera usage
++		 * flags. A HAL-internal buffer is written by the soft ISP on
++		 * the CPU only, so retry with CPU usage.
++		 */
++		const uint32_t cpuUsage = GRALLOC_USAGE_SW_READ_OFTEN |
++					  GRALLOC_USAGE_SW_WRITE_OFTEN;
++		LOG(HAL, Warning) << "buffer allocation with usage 0x"
++				  << std::hex << usage << std::dec << " failed: "
++				  << ret << ", retry with CPU usage";
++		ret = allocDevice_->alloc(allocDevice_, size.width, size.height,
++					  halPixelFormat, cpuUsage, &handle, &stride);
++	}
+ 	if (ret) {
+ 		LOG(HAL, Error) << "failed buffer allocation: " << ret;
+ 		return nullptr;
+@@ -142,6 +246,19 @@ PlatformFrameBufferAllocator::Private::allocate(int halPixelFormat,
+ 		offset += planeSize;
+ 	}
+ 
++	/*
++	 * Passport: minigbm (cros_gralloc) handles hold the real plane offsets
++	 * and sizes (fds at data[0..4], strides at 5, offsets at 9, sizes at
++	 * 13, magic 0xABCDDCBA at 26). Use them when present.
++	 */
++	if (handle->numFds + handle->numInts > 26 &&
++	    static_cast<uint32_t>(handle->data[26]) == 0xABCDDCBA) {
++		for (auto [i, plane] : utils::enumerate(planes)) {
++			plane.offset = handle->data[9 + i];
++			plane.length = handle->data[13 + i];
++		}
++	}
++
+ 	return std::make_unique<HALFrameBuffer>(
+ 		std::make_unique<GenericFrameBufferData>(
+ 			allocDevice_, handle, planes),

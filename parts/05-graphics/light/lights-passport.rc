@@ -1,0 +1,8 @@
+on boot
+    chown system system /sys/class/backlight/backlight/brightness
+    chmod 0664 /sys/class/backlight/backlight/brightness
+
+service vendor.light-passport /vendor/bin/hw/android.hardware.lights-service.passport
+    class hal
+    user system
+    group system

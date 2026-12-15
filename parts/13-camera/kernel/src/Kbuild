@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0
+# Camera stack for the running Passport kernel (7.3.8-passport-m3), built as external modules.
+obj-m += mc/ v4l2-core/ videobuf2/ camss/ cci/ imx135/ camdt/ camfix/

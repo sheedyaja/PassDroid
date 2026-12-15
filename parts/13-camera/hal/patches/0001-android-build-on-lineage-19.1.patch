@@ -1,0 +1,596 @@
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index 74981af..96ed19a 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -783,7 +783,12 @@ CameraDevice::createFrameBuffer(const buffer_handle_t camera3buffer,
+ 
+ 	std::vector<FrameBuffer::Plane> planes(buf.numPlanes());
+ 	for (size_t i = 0; i < buf.numPlanes(); ++i) {
+-		SharedFD fd{ camera3buffer->data[i] };
++		/*
++		 * A handle may hold one fd for all planes (contiguous planes, as
++		 * CameraBuffer assumes): never read past numFds.
++		 */
++		const int fdIndex = std::min<int>(i, camera3buffer->numFds - 1);
++		SharedFD fd{ camera3buffer->data[fdIndex] };
+ 		if (!fd.isValid()) {
+ 			LOG(HAL, Fatal) << "No valid fd";
+ 			return nullptr;
+diff --git a/src/android/camera_hal_config.cpp b/src/android/camera_hal_config.cpp
+index 3631cb7..3022344 100644
+--- a/src/android/camera_hal_config.cpp
++++ b/src/android/camera_hal_config.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <libcamera/base/file.h>
+ #include <libcamera/base/log.h>
++#include <libcamera/base/utils.h>
+ 
+ #include "libcamera/internal/yaml_parser.h"
+ 
+@@ -160,6 +161,9 @@ CameraHalConfig::CameraHalConfig()
+ int CameraHalConfig::parseConfigurationFile()
+ {
+ 	std::string filePath = LIBCAMERA_SYSCONF_DIR "/camera_hal.yaml";
++	const char *testPath = utils::secure_getenv("LIBCAMERA_HAL_CONFIG");
++	if (testPath)
++		filePath = testPath;
+ 
+ 	File file(filePath);
+ 	if (!file.exists()) {
+diff --git a/src/android/mm/generic_frame_buffer_allocator.cpp b/src/android/mm/generic_frame_buffer_allocator.cpp
+index c23d24e..1e979b3 100644
+--- a/src/android/mm/generic_frame_buffer_allocator.cpp
++++ b/src/android/mm/generic_frame_buffer_allocator.cpp
+@@ -95,7 +95,8 @@ PlatformFrameBufferAllocator::Private::~Private()
+ {
+ 	if (allocDevice_)
+ 		gralloc_close(allocDevice_);
+-	dlclose(hardwareModule_->dso);
++	if (hardwareModule_)
++		dlclose(hardwareModule_->dso);
+ }
+ 
+ std::unique_ptr<HALFrameBuffer>
+diff --git a/src/android/yuv/post_processor_yuv.cpp b/src/android/yuv/post_processor_yuv.cpp
+index c998807..4399303 100644
+--- a/src/android/yuv/post_processor_yuv.cpp
++++ b/src/android/yuv/post_processor_yuv.cpp
+@@ -66,6 +66,26 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
+ 		return;
+ 	}
+ 
++#if defined(LIBCAMERA_OLD_LIBYUV)
++	/*
++	 * The libyuv of LineageOS 19.1 has no NV12Scale(): scale the Y plane
++	 * bilinear and the interleaved UV plane as 16-bit samples, nearest
++	 * neighbour, so that U and V never mix.
++	 */
++	libyuv::ScalePlane(sourceMapped.planes()[0].data(), sourceStride_[0],
++			   sourceSize_.width, sourceSize_.height,
++			   destination->plane(0).data(), destinationStride_[0],
++			   destinationSize_.width, destinationSize_.height,
++			   libyuv::FilterMode::kFilterBilinear);
++	libyuv::ScalePlane_16(reinterpret_cast<const uint16_t *>(sourceMapped.planes()[1].data()),
++			      sourceStride_[1] / 2,
++			      (sourceSize_.width + 1) / 2, (sourceSize_.height + 1) / 2,
++			      reinterpret_cast<uint16_t *>(destination->plane(1).data()),
++			      destinationStride_[1] / 2,
++			      (destinationSize_.width + 1) / 2, (destinationSize_.height + 1) / 2,
++			      libyuv::FilterMode::kFilterNone);
++	int ret = 0;
++#else
+ 	int ret = libyuv::NV12Scale(sourceMapped.planes()[0].data(),
+ 				    sourceStride_[0],
+ 				    sourceMapped.planes()[1].data(),
+@@ -78,6 +98,7 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
+ 				    destinationSize_.width,
+ 				    destinationSize_.height,
+ 				    libyuv::FilterMode::kFilterBilinear);
++#endif
+ 	if (ret) {
+ 		LOG(YUV, Error) << "Failed NV12 scaling: " << ret;
+ 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
+diff --git a/src/ipa/libipa/agc.cpp b/src/ipa/libipa/agc.cpp
+index 182dd73..0116f3d 100644
+--- a/src/ipa/libipa/agc.cpp
++++ b/src/ipa/libipa/agc.cpp
+@@ -416,8 +416,16 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
+ 	 *
+ 	 * \todo take VBLANK into account for maximum exposure time
+ 	 */
++	/*
++	 * The exposure range of the sensor follows VBLANK. Take the margin
++	 * between frame height and longest exposure at the default VBLANK, and
++	 * allow exposures up to the longest frame the sensor can do; VBLANK is
++	 * then raised with the exposure (processFrameDuration()).
++	 */
++	session.exposureMargin = frameHeights[2] > static_cast<uint32_t>(maxExposure)
++			       ? frameHeights[2] - maxExposure : 0;
+ 	session.minExposureTime = minExposure * session.lineDuration;
+-	session.maxExposureTime = maxExposure * session.lineDuration;
++	session.maxExposureTime = (frameHeights[1] - session.exposureMargin) * session.lineDuration;
+ 	session.minAnalogueGain = minGain;
+ 	session.maxAnalogueGain = maxGain;
+ 	session.defAnalogueGain = defGain;
+@@ -436,7 +444,13 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
+ 	state.autoGainEnabled = session.autoAllowed;
+ 	state.exposureValue = 0;
+ 	state.minFrameDuration = session.minFrameDuration;
+-	state.maxFrameDuration = session.maxFrameDuration;
++	/*
++	 * Without a FrameDurationLimits request, do not go below 15 fps: longer
++	 * frames only for low light, and never seconds long.
++	 */
++	state.maxFrameDuration = std::clamp<utils::Duration>(
++		std::chrono::microseconds(66667),
++		session.minFrameDuration, session.maxFrameDuration);
+ 
+ 	/*
+ 	 * The IPA control maps keep their states, so the removal is necessary.
+@@ -724,7 +738,11 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
+ 			   ControlList &metadata)
+ {
+ 	if (!params) {
+-		processFrameDuration(session, frameContext, frameContext.minFrameDuration);
++		/* Keep a frame long enough for the exposure of this frame. */
++		processFrameDuration(session, frameContext,
++				     std::max<utils::Duration>(frameContext.minFrameDuration,
++							       (frameContext.exposure + session.exposureMargin) *
++							       session.lineDuration));
+ 		fillMetadata(session, frameContext, metadata);
+ 		return;
+ 	}
+@@ -746,9 +764,10 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
+ 
+ 	if (frameContext.autoExposureEnabled) {
+ 		minExposureTime = session.minExposureTime;
+-		maxExposureTime = std::clamp(frameContext.maxFrameDuration,
+-					     session.minExposureTime,
+-					     session.maxExposureTime);
++		const utils::Duration margin = session.exposureMargin * lineDuration;
++		maxExposureTime = std::clamp<utils::Duration>(frameContext.maxFrameDuration - margin,
++							      session.minExposureTime,
++							      session.maxExposureTime);
+ 	} else {
+ 		minExposureTime = lineDuration * frameContext.exposure;
+ 		maxExposureTime = minExposureTime;
+@@ -833,7 +852,8 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
+ 	 * the minimum frame duration when we have short exposures.
+ 	 */
+ 	processFrameDuration(session, frameContext,
+-			     std::max(frameContext.minFrameDuration, newExposureTime));
++			     std::max<utils::Duration>(frameContext.minFrameDuration,
++						       newExposureTime + session.exposureMargin * lineDuration));
+ 
+ 	fillMetadata(session, frameContext, metadata);
+ }
+diff --git a/src/ipa/libipa/agc.h b/src/ipa/libipa/agc.h
+index a5700d2..61002d3 100644
+--- a/src/ipa/libipa/agc.h
++++ b/src/ipa/libipa/agc.h
+@@ -44,6 +44,8 @@ struct Session {
+ 	utils::Duration minFrameDuration;
+ 	utils::Duration maxFrameDuration;
+ 	utils::Duration lineDuration;
++	/* Frame height minus the longest exposure, in lines (sensor exposure margin). */
++	uint32_t exposureMargin;
+ 
+ 	struct {
+ 		Size outputSize;
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 359040e..e999559 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -541,6 +541,19 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx214", CameraSensorHelperImx214)
+ 
++class CameraSensorHelperImx135 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx135()
++	{
++		/* 64 at 10 bits, measured on the BlackBerry Passport (all four Bayer phases). */
++		blackLevel_ = 4096;
++		/* ANALOGUE_GAIN_CODE_GLOBAL: gain = 256 / (256 - code), code 0-224. */
++		gain_ = AnalogueGainLinear{ 0, 256, -1, 256 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx135", CameraSensorHelperImx135)
++
+ class CameraSensorHelperImx219 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 00249a3..c8d4cfb 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -256,6 +256,8 @@ void IPASoftIsp::processStats(const uint32_t frame,
+ 	ControlList ctrls(context_.sensorControls);
+ 	agc::prepareControls(ctrls, context_.camHelper.get(),
+ 			     frameContext.agc.exposure, frameContext.agc.gain);
++	if (context_.sensorControls.find(V4L2_CID_VBLANK) != context_.sensorControls.end())
++		ctrls.set(V4L2_CID_VBLANK, static_cast<int32_t>(frameContext.agc.vblank));
+ 	setSensorControls.emit(ctrls);
+ }
+ 
+diff --git a/src/libcamera/base/thread.cpp b/src/libcamera/base/thread.cpp
+index b204355..3cc1207 100644
+--- a/src/libcamera/base/thread.cpp
++++ b/src/libcamera/base/thread.cpp
+@@ -462,7 +462,12 @@ void Thread::setThreadAffinityInternal()
+ 		return;
+ 
+ 	const cpu_set_t &cpuset = data_->cpuset_.value();
++#if defined(__ANDROID__)
++	/* Bionic has no pthread_setaffinity_np(): set it on the thread's kernel id. */
++	sched_setaffinity(pthread_gettid_np(thread_.native_handle()), sizeof(cpuset), &cpuset);
++#else
+ 	pthread_setaffinity_np(thread_.native_handle(), sizeof(cpuset), &cpuset);
++#endif
+ }
+ 
+ /**
+diff --git a/src/libcamera/ipa_manager.cpp b/src/libcamera/ipa_manager.cpp
+index 0fd17e5..9c309e3 100644
+--- a/src/libcamera/ipa_manager.cpp
++++ b/src/libcamera/ipa_manager.cpp
+@@ -286,6 +286,25 @@ IPAModule *IPAManager::module(const char *name, uint32_t minVersion,
+  */
+ #endif
+ 
++#if defined(__ANDROID__)
++/*
++ * No crypto library on this Android build, so no usable signatures. Trust
++ * modules only from the installed IPA folder, which is on the read-only,
++ * verified vendor partition, or (tests, root only) LIBCAMERA_IPA_TRUST_DIR.
++ */
++static bool androidIpaTrusted(IPAModule *ipa)
++{
++	bool trusted = ipa->path().rfind(IPA_MODULE_DIR "/", 0) == 0;
++	const char *testDir = utils::secure_getenv("LIBCAMERA_IPA_TRUST_DIR");
++	if (!trusted && testDir && *testDir)
++		trusted = ipa->path().rfind(std::string(testDir) + "/", 0) == 0;
++	LOG(IPAManager, Debug)
++		<< "IPA module " << ipa->path()
++		<< (trusted ? " trusted (Android vendor/test folder)" : " not trusted");
++	return trusted;
++}
++#endif
++
+ bool IPAManager::isSignatureValid([[maybe_unused]] IPAModule *ipa) const
+ {
+ #if HAVE_IPA_PUBKEY
+@@ -296,6 +315,11 @@ bool IPAManager::isSignatureValid([[maybe_unused]] IPAModule *ipa) const
+ 		return false;
+ 	}
+ 
++#if defined(__ANDROID__)
++	if (!pubKey_.isValid())
++		return androidIpaTrusted(ipa);
++#endif
++
+ 	File file{ ipa->path() };
+ 	if (!file.open(File::OpenModeFlag::ReadOnly))
+ 		return false;
+@@ -311,6 +335,8 @@ bool IPAManager::isSignatureValid([[maybe_unused]] IPAModule *ipa) const
+ 		<< (valid ? "valid" : "not valid");
+ 
+ 	return valid;
++#elif defined(__ANDROID__)
++	return androidIpaTrusted(ipa);
+ #else
+ 	return false;
+ #endif
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 35e0664..534c8e6 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -572,6 +572,8 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 	std::unordered_map<uint32_t, DelayedControls::ControlParams> params = {
+ 		{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
+ 		{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
++		/* Written first: the exposure range of the sensor follows it. */
++		{ V4L2_CID_VBLANK, { delays.vblankDelay, true } },
+ 	};
+ 	delayedCtrls_ = std::make_unique<DelayedControls>(sensor_->device(), params);
+ 
+@@ -1059,6 +1061,22 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
+ 	 */
+ 	if (!frameStartEmitter_) {
+ 		ControlList ctrls(sensorControls);
++		/*
++		 * The exposure range of the sensor follows VBLANK, and the
++		 * kernel checks all values of one call against the old ranges.
++		 * Write VBLANK first, in its own call.
++		 */
++		if (ctrls.contains(V4L2_CID_VBLANK)) {
++			ControlList vblank(sensor_->controls());
++			vblank.set(V4L2_CID_VBLANK, ctrls.get(V4L2_CID_VBLANK));
++			sensor_->setControls(&vblank);
++
++			ControlList rest(sensor_->controls());
++			for (const auto &[id, value] : sensorControls)
++				if (id != V4L2_CID_VBLANK)
++					rest.set(id, value);
++			ctrls = std::move(rest);
++		}
+ 		sensor_->setControls(&ctrls);
+ 	}
+ }
+@@ -1419,7 +1437,8 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 		else if (bufferCount > kNumBuffersMax)
+ 			cfg.bufferCount = kNumBuffersMax;
+ 
+-		if (cfg.bufferCount != bufferCount) {
++		/* Filling in the default for 0 ("pipeline decides") is not an adjustment. */
++		if (bufferCount && cfg.bufferCount != bufferCount) {
+ 			LOG(SimplePipeline, Debug)
+ 				<< "Adjusting bufferCount from " << bufferCount
+ 				<< " to " << cfg.bufferCount;
+diff --git a/src/libcamera/process.cpp b/src/libcamera/process.cpp
+index eb5a363..8b661c7 100644
+--- a/src/libcamera/process.cpp
++++ b/src/libcamera/process.cpp
+@@ -20,6 +20,10 @@
+ #include <utility>
+ #include <vector>
+ 
++#if defined(__ANDROID__)
++#include <android/fdsan.h>
++#endif
++
+ #include <linux/sched.h>
+ #include <linux/wait.h> /* glibc only provides `P_PIDFD` in `sys/wait.h` since 2.36 */
+ 
+@@ -175,6 +179,13 @@ int Process::start(const std::string &path,
+ 	} else {
+ 		std::vector<int> v(fds.begin(), fds.end());
+ 		v.push_back(STDERR_FILENO);
++#if defined(__ANDROID__)
++		/*
++		 * The fds inherited from the parent may be owned by a FILE* or a
++		 * unique_fd there; fdsan aborts the child when they are closed.
++		 */
++		android_fdsan_set_error_level(ANDROID_FDSAN_ERROR_LEVEL_DISABLED);
++#endif
+ 		closeAllFdsExcept(std::move(v));
+ 
+ 		const auto tryDevNullLowestFd = [](int expected, int oflag) {
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index 20cfd0b..e6c4c67 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -194,6 +194,22 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = { },
+ 		} },
++		{ "imx135", {
++			.unitCellSize = { 1120, 1120 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeSolidColor, 1 },
++				{ controls::draft::TestPatternModeColorBars, 2 },
++				{ controls::draft::TestPatternModeColorBarsFadeToGray, 3 },
++				{ controls::draft::TestPatternModePn9, 4 },
++			},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 1,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "imx219", {
+ 			.unitCellSize = { 1120, 1120 },
+ 			.testPatternModes = {
+diff --git a/src/libcamera/software_isp/debayer_cpu.cpp b/src/libcamera/software_isp/debayer_cpu.cpp
+index 91867ba..c6aea1b 100644
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -43,13 +43,13 @@ public:
+ 			 bool enableInputMemcpy);
+ 
+ 	void configure(unsigned int yStart, unsigned int yEnd);
+-	void process(uint32_t frame, const uint8_t *src, uint8_t *dst);
++	void process(uint32_t frame, const uint8_t *src, uint8_t *dst, uint8_t *dstUV);
+ 
+ private:
+ 	void setupInputMemcpy(const uint8_t *linePointers[]);
+ 	void shiftLinePointers(const uint8_t *linePointers[], const uint8_t *src);
+ 	void memcpyNextLine(const uint8_t *linePointers[]);
+-	void process2(uint32_t frame, const uint8_t *src, uint8_t *dst);
++	void process2(uint32_t frame, const uint8_t *src, uint8_t *dst, uint8_t *dstUV);
+ 	void process4(uint32_t frame, const uint8_t *src, uint8_t *dst);
+ 
+ 	/* Max. supported Bayer pattern height is 4, debayering this requires 5 lines */
+@@ -63,6 +63,8 @@ private:
+ 	unsigned int lineBufferPadding_;
+ 	unsigned int lineBufferIndex_;
+ 	std::vector<uint8_t> lineBuffers_[kMaxLineBuffers];
++	/* Two RGBX lines for NV12 output */
++	std::vector<uint8_t> rgbLines_[2];
+ 	bool enableInputMemcpy_;
+ };
+ 
+@@ -438,7 +440,8 @@ int DebayerCpu::getInputConfig(PixelFormat inputFormat, DebayerInputConfig &conf
+ 						   formats::ARGB8888,
+ 						   formats::BGR888,
+ 						   formats::XBGR8888,
+-						   formats::ABGR8888 };
++						   formats::ABGR8888,
++						   formats::NV12 };
+ 
+ 	if ((bayerFormat.bitDepth == 8 || bayerFormat.bitDepth == 10 || bayerFormat.bitDepth == 12) &&
+ 	    bayerFormat.packing == BayerFormat::Packing::None &&
+@@ -532,6 +535,8 @@ int DebayerCpu::setDebayerFunctions(PixelFormat inputFormat,
+ 		[[fallthrough]];
+ 	case formats::RGB888:
+ 		break;
++	case formats::NV12:
++		/* NV12 is written from RGBX (XBGR8888) lines, see rgbxToNv12() */
+ 	case formats::XBGR8888:
+ 	case formats::ABGR8888:
+ 		addAlphaByte = true;
+@@ -667,6 +672,8 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
+ 		return -EINVAL;
+ 	}
+ 
++	outputNv12_ = outputCfg.pixelFormat == formats::NV12;
++
+ 	int ret = setDebayerFunctions(inputCfg.pixelFormat,
+ 				      outputCfg.pixelFormat,
+ 				      ccmEnabled);
+@@ -734,8 +741,41 @@ void DebayerCpuThread::configure(unsigned int yStart, unsigned int yEnd)
+ 		for (unsigned int i = 0; i <= inputConfig.patternSize.height; i++)
+ 			lineBuffers_[i].resize(lineBufferLength_);
+ 	}
++
++	if (debayer_->outputNv12_) {
++		for (auto &line : rgbLines_)
++			line.resize(debayer_->window_.width * 4);
++	}
+ }
+ 
++namespace {
++
++/*
++ * Two RGBX lines (bytes R, G, B, X) to two Y lines and one interleaved UV
++ * line, BT.601 full range (JFIF), chroma averaged over each 2x2 block.
++ */
++void rgbxToNv12(const uint8_t *rgb0, const uint8_t *rgb1, uint8_t *y0, uint8_t *y1,
++		uint8_t *uv, unsigned int width)
++{
++	for (unsigned int x = 0; x < width; x += 2) {
++		const uint8_t *a = rgb0 + x * 4;
++		const uint8_t *b = rgb1 + x * 4;
++		y0[x] = (77 * a[0] + 150 * a[1] + 29 * a[2] + 128) >> 8;
++		y0[x + 1] = (77 * a[4] + 150 * a[5] + 29 * a[6] + 128) >> 8;
++		y1[x] = (77 * b[0] + 150 * b[1] + 29 * b[2] + 128) >> 8;
++		y1[x + 1] = (77 * b[4] + 150 * b[5] + 29 * b[6] + 128) >> 8;
++		int r = a[0] + a[4] + b[0] + b[4];
++		int g = a[1] + a[5] + b[1] + b[5];
++		int bl = a[2] + a[6] + b[2] + b[6];
++		int u = ((-43 * r - 85 * g + 128 * bl) >> 10) + 128;
++		int v = ((128 * r - 107 * g - 21 * bl) >> 10) + 128;
++		uv[x] = std::clamp(u, 0, 255);
++		uv[x + 1] = std::clamp(v, 0, 255);
++	}
++}
++
++} /* namespace */
++
+ /*
+  * Get width and height at which the bayer-pattern repeats.
+  * Return pattern-size or an empty Size for an unsupported inputFormat.
+@@ -818,7 +858,7 @@ void DebayerCpuThread::memcpyNextLine(const uint8_t *linePointers[])
+  * \param[in] src The source buffer
+  * \param[in] dst The destination buffer
+  */
+-void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
++void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst, uint8_t *dstUV)
+ {
+ 	Rectangle &window = debayer_->window_;
+ 
+@@ -827,9 +867,11 @@ void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
+ 	       window.x * debayer_->inputConfig_.bpp / 8;
+ 	/* Adjust dst for yStart_ */
+ 	dst += yStart_ * debayer_->outputConfig_.stride;
++	if (dstUV)
++		dstUV += yStart_ / 2 * debayer_->outputConfig_.stride;
+ 
+ 	if (debayer_->inputConfig_.patternSize.height == 2)
+-		process2(frame, src, dst);
++		process2(frame, src, dst, dstUV);
+ 	else
+ 		process4(frame, src, dst);
+ 
+@@ -839,8 +881,11 @@ void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
+ 	debayer_->workPendingCv_.notify_one();
+ }
+ 
+-void DebayerCpuThread::process2(uint32_t frame, const uint8_t *src, uint8_t *dst)
++void DebayerCpuThread::process2(uint32_t frame, const uint8_t *src, uint8_t *dst, uint8_t *dstUV)
+ {
++	const bool nv12 = debayer_->outputNv12_;
++	uint8_t *rgb0 = nv12 ? rgbLines_[0].data() : nullptr;
++	uint8_t *rgb1 = nv12 ? rgbLines_[1].data() : nullptr;
+ 	unsigned int outputStride = debayer_->outputConfig_.stride;
+ 	unsigned int inputStride = debayer_->inputConfig_.stride;
+ 	Rectangle &window = debayer_->window_;
+@@ -877,13 +922,18 @@ void DebayerCpuThread::process2(uint32_t frame, const uint8_t *src, uint8_t *dst
+ 		shiftLinePointers(linePointers, src);
+ 		memcpyNextLine(linePointers);
+ 		debayer_->stats_->processLine0(frame, y, linePointers, threadIndex_);
+-		debayer_->debayer0(dst, linePointers);
++		debayer_->debayer0(nv12 ? rgb0 : dst, linePointers);
+ 		src += inputStride;
+ 		dst += outputStride;
+ 
+ 		shiftLinePointers(linePointers, src);
+ 		memcpyNextLine(linePointers);
+-		debayer_->debayer1(dst, linePointers);
++		debayer_->debayer1(nv12 ? rgb1 : dst, linePointers);
++		if (nv12) {
++			rgbxToNv12(rgb0, rgb1, dst - outputStride, dst, dstUV,
++				   debayer_->window_.width);
++			dstUV += outputStride;
++		}
+ 		src += inputStride;
+ 		dst += outputStride;
+ 	}
+@@ -892,14 +942,19 @@ void DebayerCpuThread::process2(uint32_t frame, const uint8_t *src, uint8_t *dst
+ 		shiftLinePointers(linePointers, src);
+ 		memcpyNextLine(linePointers);
+ 		debayer_->stats_->processLine0(frame, yEnd, linePointers, threadIndex_);
+-		debayer_->debayer0(dst, linePointers);
++		debayer_->debayer0(nv12 ? rgb0 : dst, linePointers);
+ 		src += inputStride;
+ 		dst += outputStride;
+ 
+ 		shiftLinePointers(linePointers, src);
+ 		/* next line may point outside of src, use prev. */
+ 		linePointers[2] = linePointers[0];
+-		debayer_->debayer1(dst, linePointers);
++		debayer_->debayer1(nv12 ? rgb1 : dst, linePointers);
++		if (nv12) {
++			rgbxToNv12(rgb0, rgb1, dst - outputStride, dst, dstUV,
++				   debayer_->window_.width);
++			dstUV += outputStride;
++		}
+ 		src += inputStride;
+ 		dst += outputStride;
+ 	}
+@@ -1079,7 +1134,8 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	for (auto &thread : threads_)
+ 		thread->invokeMethod(&DebayerCpuThread::process,
+ 				     ConnectionTypeQueued, frame,
+-				     in.planes()[0].data(), out.planes()[0].data());
++				     in.planes()[0].data(), out.planes()[0].data(),
++				     outputNv12_ ? out.planes()[1].data() : nullptr);
+ 
+ 	{
+ 		MutexLocker locker(workPendingMutex_);
+@@ -1088,7 +1144,8 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 		});
+ 	}
+ 
+-	metadata.planes()[0].bytesused = out.planes()[0].size();
++	for (unsigned int i = 0; i < metadata.planes().size() && i < out.planes().size(); i++)
++		metadata.planes()[i].bytesused = out.planes()[i].size();
+ 
+ 	dmaSyncers.clear();
+ 
+diff --git a/src/libcamera/software_isp/debayer_cpu.h b/src/libcamera/software_isp/debayer_cpu.h
+index ae57089..6c3fd38 100644
+--- a/src/libcamera/software_isp/debayer_cpu.h
++++ b/src/libcamera/software_isp/debayer_cpu.h
+@@ -156,6 +156,7 @@ private:
+ 	Rectangle window_;
+ 	std::unique_ptr<SwStatsCpu> stats_;
+ 	unsigned int xShift_; /* Offset of 0/1 applied to window_.x */
++	bool outputNv12_ = false; /* Debayer to RGBX lines, then write NV12 */
+ 
+ 	static constexpr unsigned int kMinThreads = 1;
+ 	static constexpr unsigned int kMaxThreads = 8;

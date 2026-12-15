@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport (part 04): properties that go to /vendor/build.prop.
+
+# --- Shared memory: memfd, there is no ashmem in Linux 7.3 (part 01 options-not-in-7.3.md) ------------------
+# libcutils uses memfd only with this property AND a numeric ro.vndk.version >= 29 (BOARD_VNDK_VERSION := current,
+# BoardConfig.mk); otherwise it opens /dev/ashmem, which does not exist, and every ashmem user fails
+# (system/core/libcutils/ashmem-dev.cpp, android-12.1.0_r22). tools/check-tree.py requires this line.
+# AOSP init.rc sets it back to false in post-fs-data; init.passport.rc sets it to true again after that.
+sys.use_memfd=true
+
+# --- Storage ---------------------------------------------------------------------------------------------------
+# No sdcardfs (ACK-only, not in this kernel; part 01 request): Android 12 uses FUSE for emulated storage by
+# default, so nothing is set here, and tools/check-tree.py fails if any sdcardfs property appears in this tree.
+
+# --- Headless bring-up ----------------------------------------------------------------------------------------
+# FAT logs of passport-bringup.sh are on unless the dtb's command line says androidboot.passport.fatlog=0.
+# Staying awake comes from the wakeup source in init.passport.rc (no autosuspend), not from a property.
+
+# First boots run everything on the CPU (SwiftShader, no precompiled profile): Android's watchdogs must not restart
+# system_server for being slow (seen in the emulator, 2026-12-11). Multiplies every ANR and watchdog timeout.
+ro.hw_timeout_multiplier=5
+
+# No OMX service: CCodec must make the encoder input surface itself, or any app that encodes video dies
+# (null IOmx in CCodec::CreateOmxInputSurface; WhatsApp, phone, 2026-12-11).
+debug.stagefright.c2inputsurface=-1

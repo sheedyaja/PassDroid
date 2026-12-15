@@ -1,0 +1,18 @@
+--- /work/linux/drivers/power/supply/max17042_battery.c	2026-12-10 07:46:14.002388448 +0000
++++ max17042_battery.c	2026-12-11 07:11:37.284227783 +0000
+@@ -284,10 +284,11 @@
+ 		if (ret < 0)
+ 			return ret;
+ 
+-		if (data & MAX17042_STATUS_BattAbsent)
+-			val->intval = 0;
+-		else
+-			val->intval = 1;
++		/*
++		 * Passport: the gauge's battery-detect input is not usable, BattAbsent is
++		 * set with a battery fitted. The phone cannot run without one.
++		 */
++		val->intval = 1;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TECHNOLOGY:
+ 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;

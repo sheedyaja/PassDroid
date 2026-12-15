@@ -1,0 +1,48 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Derived from Passport Linux launcher/initrd/mb-end and
+# image/files/usr/lib/systemd/system-shutdown/50-passport-mb-end (upstream commit 015cc4b4), GPL-3.0-or-later.
+#
+# mb-end-android REASON: end Android and return the phone to BB10. Installed as /vendor/bin/mb-end-android.
+# The hand-off driver stops petting the PMIC watchdog, which then resets the phone; it boots BB10 (about 100 s
+# later). The deadman-and-unbind sequence below repeats upstream's mb-end and its systemd hook: change all
+# three together.
+#
+# Callers:
+#   init.passport.boot.rc  "on shutdown": every reboot and power-off of Android (also Android's own thermal
+#                          shutdown, sys.powerctl=shutdown,thermal). Started with exec, so init waits for it and
+#                          never reaches its own reboot()/power-off syscall: the same choice upstream's systemd hook
+#                          makes (sleep 120), because on the Passport the only safe way back to BB10 is the
+#                          hand-off driver's own exit.
+#   /sbin/reboot, /sbin/poweroff (part 04, see DESIGN.md): the kernel's hw_protection path (critical thermal
+#                          trip) runs these as usermode helpers.
+#
+# Because init never gets to unmount, this script makes the file systems safe first: sync, then the kernel's
+# emergency remount read-only (SysRq u), then sync again. That is a forced remount: open files stay open, writes
+# after it fail. It leaves ext4 as clean as an unmount would (journal committed, no orphan processing needed).
+#
+# Host test: MB_ROOT prefixes every absolute path, MB_HOLD replaces the final 120 s wait (test.sh). On the phone
+# init starts this with a clean environment, so neither is set.
+R=${MB_ROOT:-}
+HOLD=${MB_HOLD:-120}
+P=$R/sys/module/passport_handoff/parameters
+echo "mb-end: $1, unbinding passport-handoff" > $R/dev/kmsg
+# The reason on the card's FAT partition too (passport-boot.sh fat-mount mounts it at post-fs), if it is mounted.
+F=$R/mnt/vendor/passport-fat
+if [ -w $F/ANDROID-BOOT-LOG.txt ]; then
+  echo "$(cut -d. -f1 $R/proc/uptime) mb-end: $1" >> $F/ANDROID-BOOT-LOG.txt
+fi
+sync
+# Emergency remount read-only of every file system (needs CONFIG_MAGIC_SYSRQ; the proc trigger works whatever
+# kernel.sysrq says). It runs asynchronously in the kernel: give it a moment, then sync.
+echo u > $R/proc/sysrq-trigger 2>/dev/null
+sleep 3
+sync
+# deadman=1 (one second without an alive write) stops the pets even if the unbind below blocks; the driver latches
+# it. passport-alive stops pinging once sys.powerctl is set, and init stops it with the other services.
+echo 1 > $P/deadman
+for d in $R/sys/bus/platform/drivers/passport-handoff/*handoff*; do
+  [ -e "$d" ] && echo "${d##*/}" > $R/sys/bus/platform/drivers/passport-handoff/unbind
+done
+# Hold init here until the PMIC watchdog resets the phone, as upstream's systemd hook does.
+sleep $HOLD

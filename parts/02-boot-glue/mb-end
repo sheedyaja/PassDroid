@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# mb-end REASON: end Linux and return the phone to BB10. The hand-off driver stops petting the PMIC watchdog, which
+# then resets the phone; it boots BB10 (about 100 s later).
+# The Debian image's shutdown hook (usr/lib/systemd/system-shutdown/50-passport-mb-end) repeats the deadman-and-unbind
+# sequence below: change both together.
+echo "mb-end: $1, unbinding passport-handoff" > /dev/kmsg
+sleep 3
+# deadman=1 (one second without an alive write) stops the pets even if the unbind below blocks; the driver latches it.
+echo 1 > /sys/module/passport_handoff/parameters/deadman
+for d in /sys/bus/platform/drivers/passport-handoff/*handoff*; do
+  [ -e "$d" ] && echo "${d##*/}" > /sys/bus/platform/drivers/passport-handoff/unbind
+done

@@ -1,0 +1,12 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport (part 04): /sbin/reboot and /sbin/poweroff (/sbin is a symlink to /vendor/bin/passport-sbin,
+# BoardConfig.mk BOARD_ROOT_EXTRA_SYMLINKS). The kernel runs these as usermode helpers on a critical thermal trip
+# (hw_protection=reboot, part 02 dtb) and for orderly reboot or power-off requests. On this phone every way out
+# must end in the hand-off driver's own exit, never in a reboot or power-off syscall (part 02 DESIGN.md
+# question 4), so both names do the same: hand over to part 02's mb-end-android, which syncs, remounts read-only,
+# stops the watchdog pets and waits for the PMIC reset into BB10.
+# The kernel starts helpers with a minimal environment; set PATH for mb-end-android's tools.
+PATH=/system/bin:/vendor/bin
+export PATH
+exec /system/bin/sh /vendor/bin/mb-end-android "kernel hw_protection (${0##*/})"

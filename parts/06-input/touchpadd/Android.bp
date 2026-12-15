@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// passport-touchpadd for Android: upstream's touchpad daemon, unchanged sources (NOTICE.md).
+// Part 04 places this directory in device/blackberry/passport/input/touchpadd.
+
+cc_binary {
+    name: "passport-touchpadd",
+    vendor: true,
+    srcs: ["main.c", "gesture.c"],
+    cflags: ["-std=c11", "-Wall", "-Wextra", "-O2"],
+    // upstream builds with -lm; bionic's libm is linked by default
+}
+
+sh_binary {
+    name: "passport-touchpadd-start.sh",
+    vendor: true,
+    src: "passport-touchpadd-start.sh",
+}
+
+// Host test of the gesture classifier (pure C, no device): `atest`-free, run the binary.
+cc_test_host {
+    name: "passport-touchpadd-test",
+    srcs: ["test_gesture.c", "gesture.c"],
+    cflags: ["-std=c11", "-Wall", "-Wextra"],
+    test_options: { unit_test: true },
+}

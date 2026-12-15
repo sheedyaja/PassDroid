@@ -1,0 +1,16 @@
+# Passport extras, started after boot. Each has a switch (persist.vendor.passport.*, "0" disables it; set with setprop).
+service passport_sound /system/bin/sh /data/local/tmp/snd/sound-boot.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1 && property:persist.vendor.passport.sound=1
+    start passport_sound
+
+# Navigation bar (live since boot 30): the Passport has no back/home/recents key. The built image now has this in
+# init.passport.rc plus a config_showNavigationBar overlay (parts/16-heat/INTEGRATION.md); this copy stays as the
+# fallback for a card that still runs an older vendor image.
+on early-boot
+    setprop qemu.hw.mainkeys 0

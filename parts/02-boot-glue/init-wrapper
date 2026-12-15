@@ -1,0 +1,229 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Derived from Passport Linux launcher/initrd/init (upstream commit 015cc4b4), GPL-3.0-or-later.
+#
+# /init of the Passport Android initrd. It brings up the hardware that has to start from the initrd (thermal
+# policy, Wi-Fi/Bluetooth chip, microSD host) exactly as upstream's init does, then hands over to Android's own
+# first-stage init, which the initrd builder (mk-android-initrd.sh) keeps as /android-init.
+# Any failure before the hand-over ends the boot with mb-end, which returns the phone to BB10.
+#
+# Changed from upstream (reasons in DESIGN.md and REPORT.md):
+#   - The hand-off driver's deadman stays ARMED in every boot (upstream writes 0 in normal boots). This phone's
+#     power and volume buttons are dead (user, 2026-12-10), so upstream's recovery from a silent hang ("hold the
+#     power button for 30 seconds") does not exist. This script writes the driver's alive parameter while it runs;
+#     after the hand-over an Android service does (init.passport.boot.rc, passport-boot.sh alive-loop).
+#   - No switch_root into Debian: the card is checked against the layout Android's fstab names (part 03:
+#     mmcblk0 = the SD card on f98a4900.mmc, partitions 2, 3 and 5), every mount this script made is undone,
+#     and Android's first-stage init is exec'ed.
+#   - The Debian installer step (install-card) and the NetworkManager fix-up are not here (Debian only).
+#   - The console font (psf-load) is not loaded: cosmetic, and Android does not use the text console.
+#   - The previous boot's pstore (kernel log kept in RAM across the reset into BB10) is copied to the card's FAT
+#     partition, so it can be read from BB10.
+#
+# Boot flags (kernel command line, set in the dtb by mk-dtb-android.sh):
+#   kx.test=1       development boot: maxrun 2400 s as upstream (a hard limit on the whole run). The deadman is
+#                   armed with or without it.
+#   kx.vadc=1       load the PMIC ADC driver after Wi-Fi (the thermistor inputs of the case-temperature estimate).
+#   kx.deadman=N    deadman seconds for this boot (60..3600; default 180). Development only.
+#
+# Host tests (test.sh) run this file with a fake root: when this shell is NOT PID 1, every absolute path is
+# prefixed with $PW_ROOT, and the script refuses to run without it. As PID 1 (on the phone) PW_ROOT is ignored,
+# so the phone always uses the real /proc, /sys and /dev.
+if [ $$ -eq 1 ]; then
+  R=
+else
+  R=${PW_ROOT:?not PID 1: set PW_ROOT to a fake root (host test only)}
+fi
+[ -x $R/bin/busybox ] && $R/bin/busybox --install -s $R/bin
+export PATH=$R/bin:$R/sbin:/bin:/sbin:/usr/bin:/usr/sbin
+# busybox put modprobe in /bin, but the kernel's module requests call /sbin/modprobe (CONFIG_MODPROBE_PATH):
+# brcmfmac's request for brcmfmac-wcc failed with -2 and Wi-Fi never attached.
+mount -t proc proc $R/proc
+mount -t sysfs sysfs $R/sys
+mount -t devtmpfs devtmpfs $R/dev 2>/dev/null
+mount -t tmpfs tmpfs $R/tmp
+echo /bin/modprobe > $R/proc/sys/kernel/modprobe
+
+# Card layout (part 03 owns it: parts/03-card-layout/layout.json, fstab.passport). The fstab names the card
+# mmcblk0, which the Android dtb's alias mmc0 = &sdhc_2 makes true (mk-dtb-android.sh); the checks below refuse
+# anything else. MBR: 1 FAT (BB10's), 2 system, 3 vendor, 4 extended, 5 userdata.
+CARD=mmcblk0 CARD_HOST=f98a4900.mmc EMMC_HOST=f9824900
+P_FAT=1 P_SYSTEM=2 P_VENDOR=3 P_DATA=5
+# Where the hand-off driver's parameters are. Semantics (passport-handoff.c, kernel main branch): any write to
+# alive restarts the deadman clock; deadman=N stops the PMIC pets N s after the last alive write (latched: a
+# later write cannot restart them) and the PMIC watchdog returns the phone to BB10 about 100 s later.
+P=$R/sys/module/passport_handoff/parameters
+# 180 s: the longest stretch this script goes without a ping is one modprobe; after the hand-over Android's first
+# stage, SELinux setup and second stage must reach early-init, where passport-alive starts pinging. 180 s is
+# several times what that should take on a microSD card (not measured yet: part 00 / M2 measure it).
+DEADMAN=180
+
+say() { echo "init: $*" >> $R/dev/kmsg; }
+up() { cut -d. -f1 $R/proc/uptime; }
+flag() { grep -q "$1" $R/proc/cmdline; }
+# Tell the hand-off driver that this boot is still making progress.
+alive() { echo 1 > $P/alive 2>/dev/null; }
+# The microSD card: $CARD if its card type is SD (upstream's rule: never the internal eMMC) and it sits on the SD
+# host and not on the eMMC host. Prints the name; fails otherwise. Nothing is ever written to a disk that fails.
+sd_card() {
+  [ "$(cat $R/sys/block/$CARD/device/type 2>/dev/null)" = SD ] || return 1
+  h=$(readlink -f $R/sys/block/$CARD)
+  case "$h" in *$EMMC_HOST*) return 1;; */$CARD_HOST/*) echo $CARD;; *) return 1;; esac
+}
+# On a failure, if the card's FAT partition 1 mounts, append the reason to ANDROID-BOOT-LOG.txt there so the
+# reason can be read from BB10.
+die() {
+  say "FAIL $*"
+  if C=$(sd_card) && mkdir -p $R/fat && mount -t vfat /dev/${C}p$P_FAT $R/fat 2>/dev/null; then
+    echo "$(up) init: FAIL $*" >> $R/fat/ANDROID-BOOT-LOG.txt
+    sync
+    umount $R/fat 2>/dev/null
+  fi
+  sleep 5; $R/sbin/mb-end "init: $*"
+  # Upstream sleeps 600 s once and would then fall through into the rest of the boot; wait for the reset instead.
+  while :; do sleep 600; done
+}
+# A thermal critical trip (hw_protection=reboot) runs /sbin/reboot, which in busybox only signals PID 1. This shell
+# is PID 1 until the hand-over and an untrapped signal to PID 1 is dropped, so trap them and return to BB10.
+trap 'say "reboot request (signal)"; $R/sbin/mb-end "init: reboot request"; while :; do sleep 600; done' TERM USR1 USR2
+
+say "start, uptime $(up) s"
+# Deadman armed for every boot (see the header). alive first, so the clock restarts before the new interval
+# applies. kx.deadman=N overrides the interval for development boots, within 60..3600 s.
+D=$(sed -n 's/.*kx\.deadman=\([0-9][0-9]*\).*/\1/p' $R/proc/cmdline)
+[ -n "$D" ] && [ "$D" -ge 60 ] && [ "$D" -le 3600 ] && DEADMAN=$D
+alive
+echo $DEADMAN > $P/deadman
+# maxrun: 0 in a normal boot (the alive pings cover a hang); kx.test=1 keeps upstream's 40-minute limit.
+if flag kx.test=1; then echo 2400 > $P/maxrun; else echo 0 > $P/maxrun; fi
+say "watchdog: deadman $DEADMAN s armed, maxrun $(cat $P/maxrun 2>/dev/null) s"
+# BB10's thermal policy as a kernel module, loaded first so no userspace sits on the safety path. If it fails, the
+# dtb's critical trips still protect.
+modprobe bb10_spf2 && say "thermal: bb10_spf2 loaded" || say "thermal: bb10_spf2 FAILED, dtb trips only"
+
+# The SD hosts must not start right at boot: on this phone that was followed by a TrustZone reset. 15 s is the
+# timing every working boot used.
+while [ $(up) -lt 15 ]; do alive; sleep 1; done
+alive
+modprobe sdhci-msm || die "modprobe sdhci-msm"
+alive
+sleep 5
+modprobe brcmfmac || die "modprobe brcmfmac"
+alive
+# The ADC only after the Wi-Fi hardware: loaded before the SD host it stopped Wi-Fi from coming up.
+flag kx.vadc=1 && { modprobe qcom-spmi-vadc && say "thermal: qcom-spmi-vadc loaded" || say "thermal: qcom-spmi-vadc FAILED"; }
+[ -d $R/proc/device-tree/battery-thermistor ] && { modprobe thermal-generic-adc && say "thermal: battery zone loaded" || say "thermal: battery zone FAILED"; }
+# Bluetooth: hci_bcm asks for its firmware patch as soon as hci0 registers, and the patch is in this initrd.
+[ -d $R/proc/device-tree/soc/serial@f995d000/bluetooth ] && { modprobe hci_uart && say "bt: hci_uart loaded" || say "bt: hci_uart FAILED"; modprobe rfcomm; }
+alive
+
+# The card. sdhci-msm polls the slot once a second, so 5 s after loading it the card is known; its partitions
+# can take a moment more, so wait up to 10 s for them. Android's first stage itself waits only about 10 s for the
+# fstab's devices, and fails with LOG(FATAL) instead of a reason, so every check is made here first.
+# Android's fstab says /dev/block/mmcblk0pN: first-stage init matches that basename against the kernel's block
+# device names (first_stage_mount.cpp, block_dev_initializer.cpp), so mmcblk0 must be the microSD card: card type
+# SD (upstream's rule: never the eMMC), on the SD host f98a4900.mmc, never on the eMMC host f9824900.
+B=$R/sys/block/$CARD
+n=0
+while [ $n -lt 10 ]; do
+  [ -e $B/${CARD}p$P_SYSTEM ] && [ -e $B/${CARD}p$P_VENDOR ] && [ -e $B/${CARD}p$P_DATA ] && break
+  alive; sleep 1; n=$((n + 1))
+done
+[ -e $B ] || die "no $CARD: no microSD card, or the dtb lacks the alias mmc0 = &sdhc_2"
+[ "$(cat $B/device/type 2>/dev/null)" = SD ] || die "$CARD is not an SD card (type $(cat $B/device/type 2>/dev/null))"
+H=$(readlink -f $B)
+case "$H" in *$EMMC_HOST*) die "$CARD sits on the eMMC host $EMMC_HOST: refusing";; esac
+case "$H" in */$CARD_HOST/*) ;; *) die "$CARD is not on the SD host $CARD_HOST ($H)";; esac
+for p in $P_SYSTEM:system $P_VENDOR:vendor $P_DATA:userdata; do
+  [ -e $B/${CARD}p${p%%:*} ] || die "Android is not installed on the card: no ${p#*:} partition ${CARD}p${p%%:*}"
+done
+C=$CARD
+say "card: $C on $CARD_HOST, system ${C}p$P_SYSTEM, vendor ${C}p$P_VENDOR, userdata ${C}p$P_DATA"
+# fs_mgr finds the first-stage fstab as /fstab.<androidboot.hardware> or /system/etc/fstab.<...> in the ramdisk
+# (fs_mgr_fstab.cpp GetFstabPath).
+[ -f $R/system/etc/fstab.passport ] || [ -f $R/fstab.passport ] || die "no fstab.passport in the initrd"
+
+# Logs readable from BB10: this boot gets a folder android-logs/boot-N on the card's FAT partition. The previous
+# Linux boot's kernel log survives the reset into BB10 in pstore (the dtb's ramoops region); copy it there. Android
+# appends its own milestones to the same folder (passport-boot.sh mark). Nothing here is fatal.
+mkdir -p $R/fat
+if mount -t vfat /dev/${C}p$P_FAT $R/fat 2>/dev/null; then
+  L=$R/fat/android-logs
+  mkdir -p $L
+  N=$(cat $L/count 2>/dev/null); N=${N:-0}; case $N in *[!0-9]*) N=0;; esac; N=$((N + 1)); echo $N > $L/count
+  rm -rf $L/boot-$((N - 5))
+  mkdir -p $L/boot-$N
+  mount -t pstore pstore $R/sys/fs/pstore 2>/dev/null
+  if [ -n "$(ls $R/sys/fs/pstore 2>/dev/null)" ]; then
+    mkdir -p $L/boot-$N/pstore-of-previous-boot && cp $R/sys/fs/pstore/* $L/boot-$N/pstore-of-previous-boot/ 2>/dev/null
+    say "logs: previous boot's pstore copied to android-logs/boot-$N"
+  fi
+  umount $R/sys/fs/pstore 2>/dev/null
+  echo "$(up) init: boot $N, card $C" >> $R/fat/ANDROID-BOOT-LOG.txt
+  FATLOG=$L/boot-$N/initrd.txt
+else
+  say "logs: FAT partition ${C}p$P_FAT does not mount, no card log this boot"
+fi
+
+# brcmfmac asks for its firmware when the SDIO card probes, which can come seconds after the modprobe. The firmware
+# is in this initrd (and is gone once Android's first stage frees the ramdisk), so hold the hand-over until wlan0
+# exists (up to 30 s).
+n=0; while [ ! -e $R/sys/class/net/wlan0 ] && [ $n -lt 30 ]; do alive; sleep 1; n=$((n + 1)); done
+[ -e $R/sys/class/net/wlan0 ] && say "wifi: wlan0 after $n s" || say "wifi: no wlan0 after $n s"
+
+# Android 12L's first stage waits 10 s for device-mapper and dies without it, whatever the fstab says (phone,
+# 2026-12-11). The kernel has it as a module only (CONFIG_BLK_DEV_DM=m). dm-verity is for apexd, not required.
+modprobe dm-mod || die "modprobe dm-mod"
+modprobe dm-verity || say "dm-verity did not load"
+alive
+# First boot formats userdata, and mke2fs first asks the card to erase all of it, which some cards take minutes over
+# (it stalled in the emulator, 2026-12-11). And a task stuck 5 minutes on a slow card must not panic the kernel
+# (BOOTPARAM_HUNG_TASK_PANIC=y). Both settings outlive the hand-over; neither is required.
+echo 0 2>/dev/null > $R/sys/block/$C/queue/discard_max_bytes || say "card erase requests stay on"
+echo 0 2>/dev/null > $R/proc/sys/kernel/hung_task_panic || say "hung_task_panic stays on"
+[ -x $R/android-init ] || die "no /android-init in the initrd"
+say "hand-over to Android first-stage init at $(up) s"
+if [ -n "$FATLOG" ]; then
+  dmesg 2>/dev/null | grep 'init: ' > $FATLOG
+  sync
+  umount $R/fat 2>/dev/null || die "cannot unmount the FAT partition"
+fi
+# kx.klog=1 (bring-up): copy the kernel log, which Android's init writes to as well, to the card as it happens. The
+# reset back into BB10 clears the RAM that pstore uses (phone, 2026-12-11: all zeros), so this is the only record of
+# a failure after the hand-over. It runs in its own mount namespace, started after the unmount above, so Android's
+# first stage sees none of its mounts; the sync mount puts every line on the card before the next one.
+if [ -n "$FATLOG" ] && flag kx.klog=1; then
+  # cat ends (EPIPE) when the kernel's log overtakes it, so it is restarted; the open files carry on where they were.
+  # Android deletes this ramdisk, so the copier runs from a tmpfs of its own, by a path relative to it.
+  mkdir -p $R/klog $R/kbin
+  unshare -m $R/bin/sh -c "mount -t vfat -o sync,dirsync /dev/${C}p$P_FAT $R/klog && mount -t tmpfs tmpfs $R/kbin &&
+    cp $R/bin/busybox $R/kbin/busybox && cd $R/kbin && exec 3< $R/dev/kmsg 4> $R/klog/android-logs/boot-$N/kmsg.txt &&
+    while :; do ./busybox cat <&3 >&4; ./busybox sleep 1; done" < /dev/null > /dev/null 2>&1 &
+  sleep 2
+  kill -0 $! 2>/dev/null && say "logs: live kernel log on the card" || say "logs: the live kernel log did not start"
+fi
+# Heat (parts/13-heat): keep the CPU below kx.qthermal=N C (default 70; 0: off) with an msm_thermal-like frequency
+# limit. It runs in its own mount namespace from a tmpfs of its own (Android deletes this ramdisk), with its own
+# sysfs: the mounts here are shared, so the unmount of /sys below would reach a copied /sys too (boots 59-60: the
+# limiter read nothing). --make-rprivate first, so nothing it mounts shows in Android's namespace either.
+QT=$(sed -n 's/.*kx\.qthermal=\([0-9][0-9]*\).*/\1/p' $R/proc/cmdline); QT=${QT:-70}
+if [ "$QT" -ge 50 ] 2>/dev/null && [ "$QT" -le 95 ]; then
+  mkdir -p $R/qbin
+  unshare -m $R/bin/sh -c "mount --make-rprivate / && mount -t tmpfs tmpfs $R/qbin && mkdir $R/qbin/sys &&
+    mount -t sysfs sysfs $R/qbin/sys && cp $R/bin/busybox $R/sbin/qthermal $R/qbin/ && cd $R/qbin &&
+    ./busybox --install -s $R/qbin && PATH=$R/qbin exec ./busybox sh ./qthermal $R/qbin/sys $QT 4" \
+    < /dev/null > /dev/null 2>&1 &
+  sleep 1
+  kill -0 $! 2>/dev/null && say "thermal: qthermal limit $QT C" || say "thermal: qthermal did not start"
+else
+  say "thermal: qthermal off"
+fi
+# Android's first stage mounts its own tmpfs /dev, proc and sysfs, and SwitchRoot (init/switch_root.cpp) moves
+# every mount it finds to the system partition, PLOG(FATAL) when the target directory cannot be made there (a
+# read-only ext4). So undo every mount made here: /tmp must go; /dev, /proc and /sys fall back to a lazy unmount.
+umount $R/tmp || die "cannot unmount /tmp"
+# The last ping, while /sys is still mounted: Android now has $DEADMAN s to start passport-alive
+# (init.passport.boot.rc, early-init). If it never does, the pets stop and the phone returns to BB10.
+alive
+for m in dev proc sys; do umount $R/$m 2>/dev/null || umount -l $R/$m 2>/dev/null; done
+exec $R/android-init

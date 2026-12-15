@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BlackBerry Passport display touch: rmi4 at i2c 0x67 (dts touchscreen@67). Its name is "Synaptics <F01 product ID>"
+# and nobody has recorded that ID: PHONE-CONFIRM T2. Not needed to work: the device sets INPUT_PROP_DIRECT
+# (rmi_2d_sensor.c, INPUT_MT_DIRECT for a touchscreen sensor), which Android classifies as a touch screen without an
+# idc. Once `getevent -i` shows the name, copy this file to idc/<name with blanks as _>.idc if anything needs
+# setting (calibration, size). Pressure note from bb2droid's q20-touchscreen.idc: a finger reported with pressure 0
+# is taken as hovering, so the driver must report ABS_MT_PRESSURE >= 1 while down (rmi_2d_sensor.c reports z).
+touch.deviceType = touchScreen
+touch.orientationAware = 1
+device.internal = 1

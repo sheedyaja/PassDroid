@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  Copyright The bb2droid Authors
+  Adapted for the BlackBerry Passport (part 04, 2026-12-10) from bb2droid devices/classic/android/device/manifest.xml
+  (commit c9880b87): same HAL entries, target level changed.
+
+  BlackBerry Passport: device VINTF manifest (base fragment).
+
+  target-level="6": a new Android 12 device (PRODUCT_SHIPPING_API_LEVEL 31, device.mk). system/libvintf
+  AssembleVintf.cpp infers or warns when it is missing; stating it keeps the build predictable. With
+  TARGET_NO_KERNEL there is no kernel config for the build's VINTF check to compare.
+
+  Not configstore: the image has no such service, and declaring it made SurfaceFlinger wait for it for ever
+  (emulator, 2026-12-11).
+  Listed here are only HALs whose service installs no fragment of its own [b2d]:
+    the audio stub (device.mk: android.hardware.audio.service with the 6.0 implementations).
+  Other fragments: manifest_graphics_sw.xml (PASSPORT_GFX=sw), part 05's vintf/ (mesa), part 07's
+  manifest_wifi/bluetooth/health.xml.
+-->
+<manifest version="1.0" type="device" target-level="6">
+    <hal format="hidl">
+        <name>android.hardware.audio</name>
+        <transport>hwbinder</transport>
+        <version>6.0</version>
+        <interface>
+            <name>IDevicesFactory</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+    <hal format="hidl">
+        <name>android.hardware.audio.effect</name>
+        <transport>hwbinder</transport>
+        <version>6.0</version>
+        <interface>
+            <name>IEffectsFactory</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</manifest>

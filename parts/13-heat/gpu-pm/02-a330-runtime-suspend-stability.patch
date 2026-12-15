@@ -1,0 +1,276 @@
+From: passport-android <local@localhost>
+Subject: [PATCH 2/2] drm/msm/a3xx, clk: qcom: Adreno 330 runtime-suspend stability fixes
+
+Base: Linux 7.3.8-passport + 01-drm-msm-a3xx-scale-and-drop-icc-bw.patch
+SPDX-License-Identifier: GPL-2.0-only
+
+Combines four Adreno 330 runtime-suspend and power-cycle stability fixes
+from postmarketOS-aligned MSM8974 mainline trees (amami & sirius):
+
+1. Keep GPU internal memories retained across oxili_gdsc collapse (RETAIN_MEM_OFF)
+   - Source: MahanHD/postmarketos-amami (commit 8251987),
+     patches/0109-clk-qcom-mmcc-msm8974-keep-the-gpu-memories-on-while-collapsed.patch
+     (Author: MahanHD, matching Sony downstream qcom,retain-mem / qcom,retain-periph)
+   - Files: drivers/clk/qcom/{gdsc.h,gdsc.c,mmcc-msm8974.c}
+
+2. Soft-reset the core in a3xx_hw_init() and re-baseline devfreq busy cycles
+   - Source: MahanHD/postmarketos-amami (commit 8251987),
+     patches/0111-drm-msm-a3xx-soft-reset-the-gpu-in-hw-init.patch
+     (Author: MahanHD, matching downstream kgsl _adreno_start())
+   - Note: Re-baselines df->busy_cycles under df->lock because Passport's
+     03-3a70e146.patch reads RBBM_PERFCTR_PWR_1_LO, which RBBM_SW_RESET clears.
+     Keeps Passport's a3xx_recover() -> a3xx_power_cycle() sequence intact.
+   - File: drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+
+3. Frame submissions like kgsl (UCHE invalidate + HLSQ context rollover) and
+   forget loaded cur_ctx_seqno on every hw_init()
+   - Sources:
+     * MahanHD/postmarketos-amami (commit 8251987),
+       patches/0108-drm-msm-a3xx-frame-submissions-the-way-kgsl-does.patch (MahanHD)
+     * RobLymm/xperia-sirius-linux (commit 2e57ac2),
+       drivers/gpu/0037-drm-msm-a3xx-forget-the-loaded-context-when-the-gpu-i.patch
+       (Rob Watson)
+   - File: drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+
+4. Report A3XX error interrupts (AHB, CP, UCHE) in a3xx_irq()
+   - Source: MahanHD/postmarketos-amami (commit 8251987),
+     patches/0107-drm-msm-a3xx-report-the-gpu-s-error-interrupts.patch
+     (Author: MahanHD, matching downstream kgsl a3xx_err_callback())
+   - File: drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+
+Note: postmarketos-amami 0110 (arm-smmu-qcom BFB reset) is NOT needed here
+because Passport uses qcom_iommu.c, whose qcom_iommu_resume() already replays
+blackberry,bfb-regs and qcom_iommu_cb_restore() on every runtime resume.
+
+---
+diff --git a/drivers/clk/qcom/gdsc.h b/drivers/clk/qcom/gdsc.h
+--- a/drivers/clk/qcom/gdsc.h
++++ b/drivers/clk/qcom/gdsc.h
+@@ -69,6 +69,8 @@
+ #define RETAIN_FF_ENABLE	BIT(7)
+ #define NO_RET_PERIPH	BIT(8)
+ #define HW_CTRL_TRIGGER	BIT(9)
++/* Keep the memories powered while the domain is collapsed */
++#define RETAIN_MEM_OFF	BIT(10)
+ 	struct reset_controller_dev	*rcdev;
+ 	unsigned int			*resets;
+ 	unsigned int			reset_count;
+diff --git a/drivers/clk/qcom/gdsc.c b/drivers/clk/qcom/gdsc.c
+--- a/drivers/clk/qcom/gdsc.c
++++ b/drivers/clk/qcom/gdsc.c
+@@ -366,7 +366,7 @@
+ 			return ret;
+ 	}
+ 
+-	if (sc->pwrsts & PWRSTS_OFF)
++	if ((sc->pwrsts & PWRSTS_OFF) && !(sc->flags & RETAIN_MEM_OFF))
+ 		gdsc_clear_mem_on(sc);
+ 
+ 	/*
+@@ -506,7 +506,7 @@
+ 		on = true;
+ 	}
+ 
+-	if (on || (sc->pwrsts & PWRSTS_RET))
++	if (on || (sc->pwrsts & PWRSTS_RET) || (sc->flags & RETAIN_MEM_OFF))
+ 		gdsc_force_mem_on(sc);
+ 	else
+ 		gdsc_clear_mem_on(sc);
+diff --git a/drivers/clk/qcom/mmcc-msm8974.c b/drivers/clk/qcom/mmcc-msm8974.c
+--- a/drivers/clk/qcom/mmcc-msm8974.c
++++ b/drivers/clk/qcom/mmcc-msm8974.c
+@@ -2464,6 +2464,10 @@
+ 	.pwrsts = PWRSTS_OFF_ON,
+ };
+ 
++/*
++ * Stock marks this GDSC qcom,retain-mem and qcom,retain-periph, so the GPU's
++ * memories stay powered while it is collapsed. Do the same.
++ */
+ static struct gdsc oxili_gdsc = {
+ 	.gdscr = 0x4024,
+ 	.cxcs = (unsigned int []){ 0x4028 },
+@@ -2472,6 +2476,7 @@
+ 		.name = "oxili",
+ 	},
+ 	.pwrsts = PWRSTS_OFF_ON,
++	.flags = RETAIN_MEM_OFF,
+ };
+ 
+ static struct gdsc oxilicx_gdsc = {
+diff --git a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+@@ -36,7 +36,11 @@
+ 
+ static void a3xx_dump(struct msm_gpu *gpu);
+ static bool a3xx_idle(struct msm_gpu *gpu);
++static u64 a3xx_gpu_busy(struct msm_gpu *gpu, unsigned long *out_sample_rate);
+ 
++/* CP_SET_CONSTANT's address for a register in the 0x2000 block, as kgsl has it */
++#define CP_REG(reg) ((0x4 << 16) | ((reg) - 0x2000))
++
+ static void a3xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
+ {
+ 	struct msm_ringbuffer *ring = submit->ring;
+@@ -51,6 +55,17 @@
+ 	OUT_RING(ring, REG_A3XX_RBBM_PERFCTR_CP_0_LO);
+ 	OUT_RING(ring, rbmemptr_stats(ring, index, cpcycles_start));
+ 
++	/*
++	 * Like kgsl's context restore (adreno_context_restore()), invalidate
++	 * UCHE when the context changes, which includes the first submission
++	 * after every hw_init.
++	 */
++	if (ring->cur_ctx_seqno != submit->queue->ctx->seqno) {
++		OUT_PKT0(ring, REG_A3XX_UCHE_CACHE_INVALIDATE0_REG, 2);
++		OUT_RING(ring, 0x00000000);
++		OUT_RING(ring, 0x90000000);
++	}
++
+ 	for (i = 0; i < submit->nr_cmds; i++) {
+ 		switch (submit->cmd[i].type) {
+ 		case MSM_SUBMIT_CMD_IB_TARGET_BUF:
+@@ -97,12 +112,10 @@
+ 	OUT_RING(ring, rbmemptr(ring, fence));
+ 	OUT_RING(ring, submit->seqno);
+ 
+-#if 0
+-	/* Dummy set-constant to trigger context rollover */
++	/* Dummy set-constant to trigger context rollover, as kgsl does */
+ 	OUT_PKT3(ring, CP_SET_CONSTANT, 2);
+-	OUT_RING(ring, CP_REG(REG_A3XX_HLSQ_CL_KERNEL_GROUP_X_REG));
++	OUT_RING(ring, CP_REG(REG_A3XX_HLSQ_CL_KERNEL_GROUP_RATIO(0)));
+ 	OUT_RING(ring, 0x00000000);
+-#endif
+ 
+ 	adreno_flush(gpu, ring, REG_AXXX_CP_RB_WPTR);
+ }
+@@ -134,6 +147,29 @@
+ 	return a3xx_idle(gpu);
+ }
+ 
++/*
++ * Soft reset the core in hw_init, as kgsl's _adreno_start() does whenever the
++ * GPU's power rail was still on: runtime suspend gates clocks, and the GDSCs
++ * only collapse once the GPU SMMU suspends too; bootloader/recovery can also
++ * leave stale state behind.
++ *
++ * The soft reset zeroes RBBM_PERFCTR_PWR_1_LO, which a3xx_gpu_busy() samples;
++ * re-baseline devfreq->busy_cycles under devfreq->lock so the next sample does
++ * not underflow and trip WARN_ON(busy_time > ~0LU).
++ */
++static void a3xx_soft_reset(struct msm_gpu *gpu)
++{
++	struct msm_gpu_devfreq *df = &gpu->devfreq;
++	unsigned long sample_rate;
++
++	mutex_lock(&df->lock);
++	gpu_write(gpu, REG_A3XX_RBBM_SW_RESET_CMD, 1);
++	gpu_read(gpu, REG_A3XX_RBBM_SW_RESET_CMD);	/* read-back delay, as downstream */
++	gpu_write(gpu, REG_A3XX_RBBM_SW_RESET_CMD, 0);
++	df->busy_cycles = a3xx_gpu_busy(gpu, &sample_rate);
++	mutex_unlock(&df->lock);
++}
++
+ static int a3xx_hw_init(struct msm_gpu *gpu)
+ {
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+@@ -143,18 +179,7 @@
+ 
+ 	DBG("%s", gpu->name);
+ 
+-	/*
+-	 * Passport: soft-reset the GPU on every hw_init. Measured on the phone: a
+-	 * power-on ~0.2 s after a power-off locked the GPU up; ~0.9 s worked. The
+-	 * downstream kgsl driver resets on power-up when the GPU rail may not have
+-	 * fully collapsed (its _adreno_start calls _soft_reset when the regulator
+-	 * was left on); mainline only resets from the recover path.
+-	 */
+-	if (of_machine_is_compatible("blackberry,passport")) {
+-		gpu_write(gpu, REG_A3XX_RBBM_SW_RESET_CMD, 1);
+-		gpu_read(gpu, REG_A3XX_RBBM_SW_RESET_CMD);	/* read-back delay, as downstream */
+-		gpu_write(gpu, REG_A3XX_RBBM_SW_RESET_CMD, 0);
+-	}
++	a3xx_soft_reset(gpu);
+ 
+ 	if (adreno_is_a305(adreno_gpu)) {
+ 		/* Set up 16 deep read/write request queues: */
+@@ -398,6 +423,15 @@
+ 	/* clear ME_HALT to start micro engine */
+ 	gpu_write(gpu, REG_AXXX_CP_ME_CNTL, 0);
+ 
++	/*
++	 * The hardware has just come up with no context loaded, so forget
++	 * whichever one a3xx_submit() last saw. Without this the next submit
++	 * from that context skips its restore buffer and runs against a GPU
++	 * that was reset out from under it.
++	 */
++	for (i = 0; i < gpu->nr_rings; i++)
++		gpu->rb[i]->cur_ctx_seqno = 0;
++
+ 	return a3xx_me_init(gpu) ? 0 : -EINVAL;
+ }
+ 
+@@ -512,6 +546,52 @@
+ 	return true;
+ }
+ 
++/*
++ * Report the error interrupts, as the downstream kgsl driver does
++ * (a3xx_err_callback()). Without this an error that stops the CP only shows
++ * up later as a hangcheck timeout, with its cause gone.
++ */
++static void a3xx_report_errors(struct msm_gpu *gpu, u32 status)
++{
++	struct device *dev = &gpu->pdev->dev;
++	u32 reg;
++
++	if (status & A3XX_INT0_RBBM_AHB_ERROR) {
++		reg = gpu_read(gpu, REG_A3XX_RBBM_AHB_ERROR_STATUS);
++		dev_err_ratelimited(dev,
++			"RBBM | AHB bus error | %s | addr=%x | ports=%x:%x\n",
++			reg & BIT(28) ? "WRITE" : "READ",
++			(reg & 0xfffff) >> 2, (reg >> 20) & 0x3,
++			(reg >> 24) & 0x3);
++		/* Clear the error */
++		gpu_write(gpu, REG_A3XX_RBBM_AHB_CMD, BIT(3));
++	}
++	if (status & A3XX_INT0_RBBM_ATB_BUS_OVERFLOW)
++		dev_err_ratelimited(dev, "RBBM: ATB bus overflow\n");
++	if (status & A3XX_INT0_CP_T0_PACKET_IN_IB)
++		dev_err_ratelimited(dev, "CP: type 0 packet in IB\n");
++	if (status & A3XX_INT0_CP_OPCODE_ERROR)
++		dev_err_ratelimited(dev, "CP: opcode error\n");
++	if (status & A3XX_INT0_CP_RESERVED_BIT_ERROR)
++		dev_err_ratelimited(dev, "CP: reserved bit error\n");
++	if (status & A3XX_INT0_CP_HW_FAULT) {
++		reg = gpu_read(gpu, REG_A3XX_CP_HW_FAULT);
++		dev_err_ratelimited(dev, "CP | ringbuffer HW fault | status=%x\n",
++			reg);
++	}
++	if (status & A3XX_INT0_CP_REG_PROTECT_FAULT) {
++		reg = gpu_read(gpu, REG_A3XX_CP_PROTECT_STATUS);
++		dev_err_ratelimited(dev,
++			"CP | protected mode error | %s | addr=%x\n",
++			reg & BIT(24) ? "WRITE" : "READ",
++			(reg & 0x1ffff) >> 2);
++	}
++	if (status & A3XX_INT0_CP_AHB_ERROR_HALT)
++		dev_err_ratelimited(dev, "CP: AHB error halt\n");
++	if (status & A3XX_INT0_UCHE_OOB_ACCESS)
++		dev_err_ratelimited(dev, "UCHE: out of bounds access\n");
++}
++
+ static irqreturn_t a3xx_irq(struct msm_gpu *gpu)
+ {
+ 	uint32_t status;
+@@ -519,7 +599,7 @@
+ 	status = gpu_read(gpu, REG_A3XX_RBBM_INT_0_STATUS);
+ 	DBG("%s: %08x", gpu->name, status);
+ 
+-	// TODO
++	a3xx_report_errors(gpu, status);
+ 
+ 	gpu_write(gpu, REG_A3XX_RBBM_INT_CLEAR_CMD, status);
+ 

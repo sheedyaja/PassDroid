@@ -1,0 +1,37 @@
+# Passport Android: the Wi-Fi network for headless start (before any screen works).
+# Copy this file to the card's FAT partition as  passport-network/wifi.txt
+#   (under BB10: /accounts/1000/removable/sdcard/passport-network/wifi.txt)
+# and replace the placeholders. Read by /vendor/bin/passport-net.sh at every boot.
+#
+# Rules: one key=value per line. Lines starting with # are comments; there are no comments after a value.
+# ssid and psk are taken exactly as written (spaces and '#' included); other values may have spaces around them.
+# The passphrase is kept on the phone only in a root-only file, and is never logged. This file itself stays
+# readable on the card (BB10 and any computer can read it) unless remove_after_import=yes.
+#
+# Network name, 1 to 32 bytes.
+ssid=EXAMPLE-NETWORK-NAME
+# wpa2 | wpa3 | open
+security=wpa2
+# 8 to 63 printable characters. For wpa2 a 64-hex-digit key may be given as psk_hex= instead.
+psk=EXAMPLE-PASSPHRASE
+# Two capital letters, the country you are in (sets the allowed channels). Empty: the driver's default.
+country=
+# dhcp, or a static ADDRESS/PREFIX with gateway= (192.0.2.0/24 below is a documentation range: replace it).
+ip=dhcp
+#ip=192.0.2.20/24
+#gateway=192.0.2.1
+# yes for a network that does not broadcast its name.
+hidden=no
+# tcp: adb listens on adb_port over Wi-Fi from early boot (userdebug builds). off: no adb over Wi-Fi.
+# Put your adb public key (~/.android/adbkey.pub) beside this file as passport-network/adb_keys.
+adb=tcp
+adb_port=5555
+# framework: when Android has finished booting, the headless connection stops and the network is given to
+# Android's Wi-Fi (once; it then appears in Settings). headless: the headless connection stays for the whole boot
+# and Android's own Wi-Fi must stay off (development, no screen).
+handover=framework
+# card: a fixed address made from the card's identity (same card, same address, so DHCP gives the same IP).
+# keep: the driver's address (a new random one at each boot).
+mac=card
+# yes: delete this file from the card after Android has taken the network (handover=framework only).
+remove_after_import=no

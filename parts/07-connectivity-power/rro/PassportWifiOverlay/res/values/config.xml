@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- BlackBerry Passport, part 07. Names checked against packages/modules/Wifi (LineageOS 19.1). -->
+<resources>
+    <!-- No vendor Wi-Fi HAL: the MAC stays the one passport-net.sh set (stable per card). Same as the default. -->
+    <bool name="config_wifi_connected_mac_randomization_supported">false</bool>
+
+    <!-- The Passport antenna sees the home AP near -78..-84 dBm. With the defaults (entry -77 on 5 GHz) the framework
+         filtered the AP out and stayed off all night (boot 47). Lower all thresholds by 8 dB. No mobile data
+         fallback is in use, so staying on a weak Wi-Fi link is better than no link. -->
+    <integer name="config_wifi_framework_wifi_score_bad_rssi_threshold_5GHz">-88</integer>
+    <integer name="config_wifi_framework_wifi_score_entry_rssi_threshold_5GHz">-85</integer>
+    <integer name="config_wifi_framework_wifi_score_low_rssi_threshold_5GHz">-78</integer>
+    <integer name="config_wifi_framework_wifi_score_good_rssi_threshold_5GHz">-65</integer>
+    <integer name="config_wifi_framework_wifi_score_bad_rssi_threshold_24GHz">-91</integer>
+    <integer name="config_wifi_framework_wifi_score_entry_rssi_threshold_24GHz">-88</integer>
+    <integer name="config_wifi_framework_wifi_score_low_rssi_threshold_24GHz">-81</integer>
+    <integer name="config_wifi_framework_wifi_score_good_rssi_threshold_24GHz">-68</integer>
+</resources>

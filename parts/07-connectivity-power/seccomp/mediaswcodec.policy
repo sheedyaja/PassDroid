@@ -1,0 +1,4 @@
+# mesa, loaded by the software codecs, needs these (phone, 2026-12-11: every video encode killed media.swcodec).
+sysinfo: 1
+sched_getaffinity: 1
+sched_setscheduler: 1
