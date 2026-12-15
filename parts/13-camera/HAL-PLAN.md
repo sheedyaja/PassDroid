@@ -476,3 +476,15 @@ Next:
   0x24 access.
 - Focus control: V4L2_CID_FOCUS_ABSOLUTE in imx135.c, writing 0x48 0x0062 (16-bit, big-endian DAC 0-1023) after
   BB10's start writes 0x0061=2, 0x02d0=0, 0x0060=1. These are writes to the OIS MCU: they need the user's yes.
+
+## Autofocus step 9: first focus writes (2026-12-15, boot 79, user's yes)
+
+- With the camera app open (sensor powered), toybox `i2cset` on i2c-4 (CCI master 1, stretch=1), BB10's start
+  writes to 0x24: 0x0061=2, 0x02d0=0, 0x0060=1. All three were ACKed; no CCI error.
+- Lens moves to 0x0062 (DAC 0, 300, 600, 1023 as 16-bit big-endian) were ACKed too. Preview screenshots (local
+  only): a scene at DAC 300 and 600 (centre sharpness 1.48 and 1.25), black frames at 0 and 1023. A second sweep
+  gave black frames after the first one, then the camera provider got SIGPIPE (signal 13) and init restarted it.
+- Not proven: whether the lens moved, and why frames went black. Direct writes from user space bypass the
+  driver and may collide with the HAL's own sensor writes on the same CCI master; that may also explain the stall.
+- Next: focus through the driver (V4L2_CID_FOCUS_ABSOLUTE in imx135.c, same mutex as the sensor writes, start writes
+  after power-on + 100 ms), then a sweep with frames from the HAL, and the user watching the preview.
