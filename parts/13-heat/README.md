@@ -391,3 +391,9 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
   Draw about the same (0.9-1.4 A): the software decoder needs the same work at a lower clock. 0 RPM timeouts, 0 GPU
   lockups; one mdp "pp done time out" in the first minute of video.
   The user confirms the 480p video stayed smooth with the battery caps.
+- Boot 96, YouTube 480p for 45+ min: the CPU ceiling moved between 960 and 384 MHz while the thermal trips asked
+  only for about 1574 MHz. The cause is bb10_spf2 (BB10's own case-temperature policy): with the case estimate at
+  about 50 C (glass) / 46 C (metal) it lowers msmSetPoint to 70 C, and its CPU controller holds the chip at 69-71 C
+  with steps of 960 and 576 MHz (576 rounds down to 384 in the frequency table). The video stayed smooth (user).
+  This is the intended safety path for the case temperature, so it stays. Find it with
+  `echo 1 > /sys/module/bb10_spf2/parameters/verbose` (one dmesg line per step).
