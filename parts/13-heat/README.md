@@ -380,3 +380,9 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
   trip; cores mostly 1190-1728 MHz (boot 92: 600-1267 MHz and lag). GPU 200 MHz. ~0.9-1.6 A, battery 46-48 C.
   The 90 C step never fired; cooling states back to 0 after. 0 RPM timeouts, 0 GPU lockups; one mdp "pp done time
   out" at 97 s (start-up, before YouTube).
+
+## Battery-temperature CPU caps (2026-12-17)
+
+- battery-thermal had only 77 C (CPUs 300 MHz) and 80 C critical; in YouTube the battery reached 49 C with no reaction.
+- dt-batt-warm.py (on top of dt-trip-soft.py): 45 C (hyst 2 C) -> states 2..6 (1728 -> 1190 MHz), 48 C -> states
+  6..8 (1190 -> 960 MHz). Zone polling stays 60 s, 15 s while passive. android.dtb 3923349126 58375. Not staged yet.

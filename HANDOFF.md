@@ -5,6 +5,9 @@ The current state of the project. Whoever ends a working session updates this fi
 
 Last updated: 2026-12-10
 
+**Decision 2026-12-17: Debian is no longer a goal. Android only.** Debian notes below are history; the boot
+helper's Debian choice stays as it is but gets no more work.
+
 ## State in one paragraph
 
 Planning is done and the project folder is set up. Both upstream repos have been read
