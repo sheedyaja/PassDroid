@@ -309,3 +309,24 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
   PMIC hot comparator read 0 at 44.8 C. The tested binary goes into vendor v53 as built.
 - Vendor v53 = v52 + this passport-usbin.ko in /lib/modules (mode 0644, 0:0, vendor_file; e2fsck clean; cksum
   2574379554). Written to the card over v52 on 2026-12-17, read back OK. The charge stop now loads at every boot.
+
+## Boot 88 (2026-12-17): screen-off idle survey, bus votes
+
+Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
+| State | mA | CPU zones |
+|---|---|---|
+| A stale Mac live-log stream (logcat -b all + dmesg -w over Wi-Fi) still running | 447 | 55-57 C |
+| Stream stopped | 371 | 50-52 C |
+| + cpu0_spc=Y (CPU0 power collapse; no reset in 15 min) | 365 | 50 C |
+| + scaling_max_freq 960 MHz | 364 | 49-51 C |
+| + GPU devfreq max 27 MHz, so the GPU vote fell from 4.6 to 1.6 GB/s | 337 | 47-48 C |
+| + mdp5_bw_mbps 0 (display controller runtime suspended) | 313 | 46-49 C |
+| + card loggers paused (card irq ~1/s) | 352 | 46-49 C (no gain: noise) |
+
+- Cause: the GPU often powers off right after a 578 MHz devfreq step, so its 4.6 GB/s EBI/OCMEM vote stays while it is off;
+  the display keeps its 1.6 GB/s vote with the screen off. Both hold the DDR bus at speed.
+- Fix (gpu-pm/05-busvote-drop-when-off.py, applied on the bus-vote tree): a3xx_pm_suspend sets both GPU votes to 0 and
+  a3xx_pm_resume restores them; set_freq while suspended only records the rate; mdp5 votes 0 when its enable count
+  falls to 0 and votes again before the clocks on enable. Built: zImage-bv2 (cksum 1046908389 8057920), same release
+  string, no warnings. Not staged yet.
+- The suspend blocker passport-no-suspend is still held (the PMIC pets need the awake system); see the s2idle notes.
