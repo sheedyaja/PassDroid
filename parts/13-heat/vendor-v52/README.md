@@ -6,4 +6,4 @@
 - After: `control auto`, 1000 ms delay (boot 84 live test: idle and 5 min of real use with YouTube, no freeze),
   plus `sched_util_clamp_min_rt_default 0`.
 - The same GPU change is in `parts/04-android-tree/.../rootdir/etc/init.passport.rc` for the next full build.
-- Write: `update-vendor-v52.sh` (local; writes only over v50, reads back). Not written yet.
+- Written to the card 2026-12-17 with `update-vendor-v52.sh` (only over v50), read back OK.
