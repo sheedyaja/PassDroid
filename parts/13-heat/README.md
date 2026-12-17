@@ -353,3 +353,18 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
 - Between boots the draw varies more than the single fixes (Wi-Fi, CPU2 state, background work), so the bus-vote
   gain is proven only by the same-boot test of boot 88 (-51 mA). A same-boot switch for the vote fix would measure it.
 - Wi-Fi drops for some seconds each time the USB cable is pulled (seen in boots 88, 90, 91). Open.
+
+## Boot 91 YouTube hang and kernel bv3 (2026-12-17)
+
+- Boot 91 (bv2), YouTube after 30 min idle: mdp5 "pp done time out" (2613 s), then GPU hangcheck lockups (2636 s, 29),
+  then qcom_icc_rpm_smd_send -110 (slv 0 x5, mas 54 x2); GPU stuck in runtime "resuming" (its resume waits on an RPM
+  request). Logs kept local. The user's earlier YouTube hang (bus-vote kernel bw) fits the same picture.
+- Likely cause: too many RPM bus requests: bw sends one per GPU devfreq step (many per second during video), bv2 adds
+  one per GPU and MDP power-down/up. bv3 (gpu-pm/06): the GPU vote is fixed at fast_rate while powered (no request per
+  clock step) and 0 while off; MDP drops its vote only after 2 s off. Staged on BB10 as zImage (1385874692 8059240;
+  bv2 and bw kept). Command Code review pending.
+- Boot 92 (bv3), YouTube 10+ min: 0 RPM timeouts, 0 GPU lockups, 0 pp timeouts so far. But the video lagged:
+  YouTube decodes with c2.android.avc.decoder (software, no hardware decoder on mainline MSM8974); CPUs 77-80 C,
+  ~1 A, thermal caps at 600-1267 MHz. 480p plays smoothly; 720p60 lags.
+- A vendor media_codecs.xml "update" of the AVC/HEVC software limits does not apply (the swcodec APEX limits win:
+  dumpsys media.player still shows 2x2-2048x2048). Removed. User-side fix: YouTube "Data saver" quality (480p).
