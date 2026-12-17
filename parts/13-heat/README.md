@@ -344,3 +344,12 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
   interrupts on two PMIC peripherals Linux does not own ("spmi-pmic-arb: masked unowned apid 40/43", 1-2 lines/s).
   Fix: jeita_ms (default 10 s). Checked live: one read per 10 s. Vendor v54 = v53 + this module (cksum 3454879112).
 - Vendor v54 written to the card over v53 on 2026-12-17, read back OK. Card now: kernel bv2 (BB10 side) + vendor v54.
+
+## Boot 91 (2026-12-17): all fixes together (kernel bv2, vendor v54)
+
+- After a battery-out restart. Charge stop on (10 s reads), GPU auto, rt clamp 0, CPU1-3 cpu-spc working (CPU2 fine
+  this boot). Screen off, cable out, Wi-Fi -72 to -75 dBm, load 0.3: GPU and MDP suspended, slv_ebi_ch0 peak 0.
+- 120 s: 367 mA at 4.19 V, CPU zones 45-48 C, battery 40.8 C. CPUs 88-90 % idle (boot 88: 96 %).
+- Between boots the draw varies more than the single fixes (Wi-Fi, CPU2 state, background work), so the bus-vote
+  gain is proven only by the same-boot test of boot 88 (-51 mA). A same-boot switch for the vote fix would measure it.
+- Wi-Fi drops for some seconds each time the USB cable is pulled (seen in boots 88, 90, 91). Open.
