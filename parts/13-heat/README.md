@@ -288,3 +288,7 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
   temperatures -1 to -2 C in 3 min. User test under real use pending.
 - Voltage: speed1-pvs14-v1 ladder already in place (parts/02-boot-glue/dts-patches/01-cpu-opp-pvs14.patch).
 - Wi-Fi power save on, signal -81 dBm. Screen brightness 1124/4095.
+- User test with GPU runtime suspend on (5 min normal use + YouTube): no freeze, still hot. Then: battery
+  thermistor (battery-thermal) 49 C, fuel gauge 66 %, on battery after the user pulled the cable: -705 mA at
+  3.98 V (about 2.8 W, screen on). Before that the phone charged at 66 % while in use. Sent to BB10 to cool.
+- Open safety question: does the Linux charger path stop charging above 45 C (JEITA)? Not checked yet.
