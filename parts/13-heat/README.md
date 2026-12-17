@@ -303,3 +303,7 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
   if charging was on. Resume (CTRL_EN) only if this stop turned it off, USB present, and 3 C inside the window.
   Plug-in charge_on() cannot enable charging during a stop. Read-only state: jeita_state, jeita_temp.
 - Built W=1 clean against 7.3.8-passport-m3 (sha256 caf003cd...). Not loaded on the phone yet.
+- Boot 87 (after a battery-out restart): loaded live from /data/local/tmp at 309 s. Battery 44.8 C, 100 % Full,
+  +172 mA. Limit set to 40 C: "battery hot (44777 mC, pmic hot 0): charging stop, was on, rc 0", current 0 within
+  3 s. Limit back to 45 C: stays stopped (45.1 C > 42 C resume point). 39000 refused (range 40000..50000).
+  PMIC hot comparator read 0 at 44.8 C. Log text "m°C" changed to "mC" in the source (cosmetic, needs a rebuild).
