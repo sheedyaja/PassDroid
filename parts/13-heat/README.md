@@ -250,3 +250,27 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
   Next: log every restart path in the kernel (a restart-handler and reboot-notifier that writes to the card log
   first) and decode the PMIC reason bytes against PM8941 PON registers.
 - Vendor v50 written back to the card after boot 83 (restore over v51 only, read back OK): radio, calls and data on again.
+
+## Boot 84: CPU idle measured (2026-12-17)
+
+- cpuidle driver `qcom_spm`, governor `menu`. States: WFI and `cpu-spc` (power collapse, latency 350 us,
+  residency 2000 us), both enabled.
+- At 324 s: cpu1-3 entered `cpu-spc` about 16,000 times each (rejected ~1,200, "above" ~9,000: often woke too
+  early). **cpu0 entered it 0 times.** So the secure firmware accepts power collapse; only cpu0 never gets there.
+- Interrupts per second (5 s sample, YouTube app in background, ~6 min after start):
+
+  | Source | cpu0 | cpu1-3 each |
+  |---|---|---|
+  | IPI3 function call | 279 | ~500 |
+  | mmc1 (SDIO, Wi-Fi brcmfmac) | 529 | 0 |
+  | smd-edge (GIC 200, modem/RPM shared memory) | 320 | 0 |
+  | mmc0 (microSD, Android storage) | 259 | 0 |
+  | arch_timer | 112 | ~95 |
+  | IRQ work | 118 | ~65 |
+  | display (mdss, dsi), gpu-irq, brcmf_oob | ~180 | 0 |
+
+  cpu0 takes about 1,900 interrupts/s, so its idle gaps stay under the 2 ms residency and `menu` never picks
+  power collapse. All device interrupts sit on cpu0 (default affinity).
+- Load 8.5 at 324 s, 5.1 at 382 s (post-boot work; io pressure avg300 14%).
+- Next, smallest first: (1) spread device IRQs over cpu1-3 (init rc, /proc/irq/N/smp_affinity); (2) find the
+  smd-edge 320/s source; (3) Wi-Fi SDIO 529/s at idle; (4) IPI3 ~500/s per core, cause unknown.
