@@ -343,3 +343,4 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
 - Found: the charge stop read battery-thermal every poll (1 s). Each read is a VADC conversion that also raises
   interrupts on two PMIC peripherals Linux does not own ("spmi-pmic-arb: masked unowned apid 40/43", 1-2 lines/s).
   Fix: jeita_ms (default 10 s). Checked live: one read per 10 s. Vendor v54 = v53 + this module (cksum 3454879112).
+- Vendor v54 written to the card over v53 on 2026-12-17, read back OK. Card now: kernel bv2 (BB10 side) + vendor v54.
