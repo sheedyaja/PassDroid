@@ -386,3 +386,7 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
 - battery-thermal had only 77 C (CPUs 300 MHz) and 80 C critical; in YouTube the battery reached 49 C with no reaction.
 - dt-batt-warm.py (on top of dt-trip-soft.py): 45 C (hyst 2 C) -> states 2..6 (1728 -> 1190 MHz), 48 C -> states
   6..8 (1190 -> 960 MHz). Zone polling stays 60 s, 15 s while passive. android.dtb 3923349126 58375. Not staged yet.
+- Boot 94 (bv3 + two-step + battery caps), YouTube 480p 14 min, cable out: battery 45-47 C (boot 93: 46-49 C), chip
+  71-77 C (boot 93: 76-81 C). The 45 C battery step held the CPU ceiling at 960-1497 MHz; the 48 C step never fired.
+  Draw about the same (0.9-1.4 A): the software decoder needs the same work at a lower clock. 0 RPM timeouts, 0 GPU
+  lockups; one mdp "pp done time out" in the first minute of video.
