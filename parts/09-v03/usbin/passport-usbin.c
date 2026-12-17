@@ -42,6 +42,8 @@
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/thermal.h>
+#include <linux/jiffies.h>
+#include <linux/minmax.h>
 #include <linux/workqueue.h>
 
 #include "passport-pmic.h"
@@ -160,6 +162,11 @@ module_param(jeita_hyst_mc, int, 0644);
 MODULE_PARM_DESC(jeita_hyst_mc, "Resume this far inside the window, m°C (default 3000)");
 module_param(jeita_state, int, 0444);
 MODULE_PARM_DESC(jeita_state, "0 normal, 1 hot stop, 2 cold stop");
+/* Each battery-thermal read starts a PM8941 VADC conversion, which also raises interrupts on two PMIC
+ * peripherals Linux does not own ("masked unowned apid" log lines). Read every 10 s, not every poll. */
+static unsigned int jeita_ms = 10000;
+module_param(jeita_ms, uint, 0644);
+MODULE_PARM_DESC(jeita_ms, "Battery temperature read period in ms (default 10000)");
 static int jeita_temp = INT_MIN;	/* last battery-thermal reading, m°C */
 module_param(jeita_temp, int, 0444);
 
@@ -172,6 +179,7 @@ struct usbin {
 	bool online;
 	struct thermal_zone_device *tz;	/* battery-thermal, looked up on first use */
 	bool jeita_was_on;		/* charging was on when the stop wrote 0 */
+	unsigned long jeita_next;	/* jiffies of the next temperature read */
 };
 
 static struct usbin ui;
@@ -239,6 +247,9 @@ static void jeita_poll(struct usbin *u)
 		jeita_state = 0;	/* switched off: no write; a later plug-in may enable charging again */
 		return;
 	}
+	if (u->tz && time_before(jiffies, u->jeita_next))
+		return;
+	u->jeita_next = jiffies + msecs_to_jiffies(max(jeita_ms, 1000U));
 	if (!u->tz) {
 		tz = thermal_zone_get_zone_by_name("battery-thermal");
 		if (IS_ERR_OR_NULL(tz))

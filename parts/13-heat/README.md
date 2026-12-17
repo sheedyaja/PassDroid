@@ -330,3 +330,16 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
   falls to 0 and votes again before the clocks on enable. Built: zImage-bv2 (cksum 1046908389 8057920), same release
   string, no warnings. Not staged yet.
 - The suspend blocker passport-no-suspend is still held (the PMIC pets need the awake system); see the s2idle notes.
+
+## Boot 90 (2026-12-17): kernel bv2 on the phone
+
+- Staged on BB10 as zImage (1046908389 8057920; bus-vote kernel kept as zImage.bw, sums.txt updated, old list kept
+  as sums.txt.bw). Boot 89 never started: the launcher's known "verify kernel content mismatch" (copy readback)
+  failed three times; boot 90 (manual launch) came up.
+- Screen off: GPU and MDP runtime suspended, slv_ebi_ch0 peak 0 (both votes 0). The votes return on wake.
+- Draw on this boot: 390-410 mA (cable out, Wi-Fi -81 to -89 dBm). Not lower than boot 88's best (313 mA) because other
+  per-boot factors differ: Wi-Fi signal (-89 dBm, 6.5 Mbit/s at first), and CPU2 never enters cpu-spc in this boot
+  (state1 usage 0, rejected 77970 and rising; the hardware broadcast timer is present). Open: why CPU2 rejects.
+- Found: the charge stop read battery-thermal every poll (1 s). Each read is a VADC conversion that also raises
+  interrupts on two PMIC peripherals Linux does not own ("spmi-pmic-arb: masked unowned apid 40/43", 1-2 lines/s).
+  Fix: jeita_ms (default 10 s). Checked live: one read per 10 s. Vendor v54 = v53 + this module (cksum 3454879112).
