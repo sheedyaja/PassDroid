@@ -368,3 +368,11 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
   ~1 A, thermal caps at 600-1267 MHz. 480p plays smoothly; 720p60 lags.
 - A vendor media_codecs.xml "update" of the AVC/HEVC software limits does not apply (the swcodec APEX limits win:
   dumpsys media.player still shows 2x2-2048x2048). Removed. User-side fix: YouTube "Data saver" quality (480p).
+
+## Two-step CPU throttling (2026-12-17)
+
+- Boot 92 video: the 80 C trip mapped states 0..10, so long video sat at 600 MHz and lagged (states 0-1 are above
+  the 1728 MHz ceiling and did nothing at first).
+- dt-trip-soft.py: per cpu0..3-thermal, 80 C -> states 2..6 (1728 -> 1190 MHz), new 90 C passive trip (hyst 3 C) ->
+  states 6..10 (1190 -> 600 MHz); 108/110 C and 115 C critical unchanged. android.dtb 4143291936 57999, staged on BB10
+  (old one kept as android.dtb.pre-soft, sums.txt updated, old list sums.txt.pre-soft). Not yet booted.
