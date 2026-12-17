@@ -292,3 +292,14 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
   thermistor (battery-thermal) 49 C, fuel gauge 66 %, on battery after the user pulled the cable: -705 mA at
   3.98 V (about 2.8 W, screen on). Before that the phone charged at 66 % while in use. Sent to BB10 to cool.
 - Open safety question: does the Linux charger path stop charging above 45 C (JEITA)? Not checked yet.
+
+## Hot-battery charge stop in passport-usbin (2026-12-17)
+
+- Finding (Command Code source study): nothing in Linux/Android stops charging on a hot battery; passport-usbin never
+  read a temperature; the only software reaction was the 77 C CPU trip. The PM8941 battery comparator (BTC) may act
+  in hardware as BB10 left it, not verified.
+- parts/09-v03/usbin/passport-usbin.c: `jeita` (default Y). Every poll (1 s) it reads thermal zone battery-thermal and
+  BAT_TEMP_STATUS 0x1209 bit 6 (read only). >= 45 C (jeita_hot_mc, 40-50 C) or PMIC hot, or <= 0 C: CHG_CTRL 0x1049 = 0
+  if charging was on. Resume (CTRL_EN) only if this stop turned it off, USB present, and 3 C inside the window.
+  Plug-in charge_on() cannot enable charging during a stop. Read-only state: jeita_state, jeita_temp.
+- Built W=1 clean against 7.3.8-passport-m3 (sha256 caf003cd...). Not loaded on the phone yet.

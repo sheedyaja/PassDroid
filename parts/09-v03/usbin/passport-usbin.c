@@ -41,6 +41,7 @@
 #include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
+#include <linux/thermal.h>
 #include <linux/workqueue.h>
 
 #include "passport-pmic.h"
@@ -63,6 +64,8 @@ struct usbin_regs {
 	unsigned int chg_en;		/* CHG_CTRL CTRL_EN bit: charging enable, also the value written */
 	unsigned int usb_imax;		/* SMBB_USB_IMAX 0x344 (index * 100 mA), offset from chg_base */
 	unsigned int usb_imax_bb10;	/* 0x0f = 1500 mA, what BB10 sets on a wall charger (F4578) */
+	unsigned int bat_temp_status;	/* SMBB_BAT_TEMP_STATUS 0x209 (read only), offset from chg_base */
+	unsigned int bat_hot;		/* BAT_TEMP_STATUS bit 6: PMIC battery comparator says hot */
 	const char *sid_arb;		/* SPMI arbiter compatible */
 	const char *sid_ctrl;		/* SPMI controller under the arbiter */
 	const char *sid_dev;		/* SID0 device under the controller */
@@ -82,6 +85,8 @@ static const struct usbin_regs passport_usbin_regs = {
 	.usb_chg_gone = BIT(2),
 	.chg_ctrl = 0x049,
 	.chg_en = BIT(7),
+	.bat_temp_status = 0x209,
+	.bat_hot = BIT(6),
 	.usb_imax = 0x344,
 	.usb_imax_bb10 = 0x0f,
 	.sid_arb = "qcom,spmi-pmic-arb",
@@ -115,6 +120,49 @@ module_param(usb_sts, uint, 0444);
 module_param(dc_sts, uint, 0444);
 module_param(read_errs, uint, 0444);
 
+/*
+ * Software hot/cold charge stop (parts/13-heat, 2026-12-17: the battery thermistor read 49 C while charging and
+ * nothing in Linux reacted). Source: thermal zone "battery-thermal" (PM8941 VADC thermistor), plus the PMIC's own
+ * read-only hot comparator. Stop: write CHG_CTRL = 0 (one of the two values the SPMI gate allows). Resume: write
+ * CTRL_EN again, only if charging was on when this driver stopped it, with USB present and the temperature 3 C
+ * inside the window. Writes happen only on a state change.
+ */
+static bool jeita = true;
+module_param(jeita, bool, 0644);
+MODULE_PARM_DESC(jeita, "Software hot/cold charge stop (default Y)");
+
+static int jeita_hot_mc = 45000;
+static int jeita_cold_mc;
+static int jeita_hyst_mc = 3000;
+static int jeita_state;		/* 0 normal, 1 hot stop, 2 cold stop */
+
+static int jeita_hot_set(const char *val, const struct kernel_param *kp)
+{
+	int v, ret = kstrtoint(val, 0, &v);
+
+	if (ret)
+		return ret;
+	if (v < 40000 || v > 50000)
+		return -EINVAL;
+	*(int *)kp->arg = v;
+	return 0;
+}
+
+static const struct kernel_param_ops jeita_hot_ops = {
+	.set = jeita_hot_set,
+	.get = param_get_int,
+};
+module_param_cb(jeita_hot_mc, &jeita_hot_ops, &jeita_hot_mc, 0644);
+MODULE_PARM_DESC(jeita_hot_mc, "Hot stop threshold in m°C, 40000..50000 (default 45000)");
+module_param(jeita_cold_mc, int, 0644);
+MODULE_PARM_DESC(jeita_cold_mc, "Cold stop threshold in m°C (default 0)");
+module_param(jeita_hyst_mc, int, 0644);
+MODULE_PARM_DESC(jeita_hyst_mc, "Resume this far inside the window, m°C (default 3000)");
+module_param(jeita_state, int, 0444);
+MODULE_PARM_DESC(jeita_state, "0 normal, 1 hot stop, 2 cold stop");
+static int jeita_temp = INT_MIN;	/* last battery-thermal reading, m°C */
+module_param(jeita_temp, int, 0444);
+
 struct usbin {
 	const struct usbin_regs *regs;
 	struct device *sdev;	/* SID0 SPMI device, reference held */
@@ -122,6 +170,8 @@ struct usbin {
 	struct power_supply *psy;
 	struct delayed_work poll;
 	bool online;
+	struct thermal_zone_device *tz;	/* battery-thermal, looked up on first use */
+	bool jeita_was_on;		/* charging was on when the stop wrote 0 */
 };
 
 static struct usbin ui;
@@ -171,10 +221,67 @@ static void charge_on(struct usbin *u)
 		return;			/* BB10 left charging on: leave its setup alone */
 	if ((charge_writes & 1) && imax != r->usb_imax_bb10)
 		r1 = regmap_write(u->map, chg_base + r->usb_imax, r->usb_imax_bb10);
-	if (charge_writes & 2)
+	if ((charge_writes & 2) && !(jeita && jeita_state))
 		r2 = regmap_write(u->map, chg_base + r->chg_ctrl, r->chg_en);
 	dev_info(u->sdev, "charge on: ctrl 0x%02x imax 0x%02x, writes %u, rc %d %d\n",
 		 ctrl, imax, charge_writes, r1, r2);
+}
+
+static void jeita_poll(struct usbin *u)
+{
+	const struct usbin_regs *r = u->regs;
+	struct thermal_zone_device *tz;
+	unsigned int st, ctrl;
+	bool hw_hot = false;
+	int temp, target, ret;
+
+	if (!jeita) {
+		jeita_state = 0;	/* switched off: no write; a later plug-in may enable charging again */
+		return;
+	}
+	if (!u->tz) {
+		tz = thermal_zone_get_zone_by_name("battery-thermal");
+		if (IS_ERR_OR_NULL(tz))
+			return;
+		u->tz = tz;
+	}
+	if (thermal_zone_get_temp(u->tz, &temp))
+		return;
+	jeita_temp = temp;
+	if (!regmap_read(u->map, chg_base + r->bat_temp_status, &st))
+		hw_hot = st & r->bat_hot;
+
+	target = jeita_state;
+	if (!jeita_state) {
+		if (temp >= jeita_hot_mc || hw_hot)
+			target = 1;
+		else if (temp <= jeita_cold_mc)
+			target = 2;
+	} else if (!hw_hot && temp <= jeita_hot_mc - jeita_hyst_mc &&
+		   temp >= jeita_cold_mc + jeita_hyst_mc) {
+		target = 0;
+	}
+	if (target == jeita_state)
+		return;
+
+	if (target) {
+		if (regmap_read(u->map, chg_base + r->chg_ctrl, &ctrl)) {
+			read_errs++;
+			return;		/* try again next poll */
+		}
+		u->jeita_was_on = ctrl & r->chg_en;
+		ret = u->jeita_was_on ? regmap_write(u->map, chg_base + r->chg_ctrl, 0) : 0;
+		dev_warn(u->sdev, "battery %s (%d m°C, pmic hot %d): charging stop, was %s, rc %d\n",
+			 target == 1 ? "hot" : "cold", temp, hw_hot, u->jeita_was_on ? "on" : "off", ret);
+	} else {
+		ret = 0;
+		if (u->jeita_was_on && u->online)
+			ret = regmap_write(u->map, chg_base + r->chg_ctrl, r->chg_en);
+		dev_warn(u->sdev, "battery %d m°C: charge stop ends, charging %s, rc %d\n", temp,
+			 u->jeita_was_on && u->online ? "on again" : "left as is", ret);
+		u->jeita_was_on = false;
+	}
+	jeita_state = target;
 }
 
 static void poll_input(struct work_struct *work)
@@ -196,6 +303,7 @@ static void poll_input(struct work_struct *work)
 		/* also runs the gauge's external_power_changed, which sends its uevent */
 		power_supply_changed(u->psy);
 	}
+	jeita_poll(u);
 	passport_arm_poll(&u->poll, msecs_to_jiffies(poll_ms), poll_cpu);
 }
 
