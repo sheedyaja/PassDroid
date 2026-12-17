@@ -37,10 +37,11 @@ on init
     # A suspended phone would also stop passport-alive's pings and return to BB10 by the deadman.
     write /sys/power/wake_lock passport-no-suspend
 
-    # GPU always powered, as upstream's image does (passport-gpu-on.conf: without it the phone wedged and reset;
-    # passport-gpu-autosuspend.conf: 66 ms gave GPU lockups). Four Android freezes on 2026-12-11 fit that.
-    write /sys/devices/platform/soc/fdb00000.gpu/power/autosuspend_delay_ms 3000
-    write /sys/devices/platform/soc/fdb00000.gpu/power/control on
+    # GPU runtime suspend with a 1 s delay (parts/13-heat, boot 84: idle and 5 min of real use with YouTube, no
+    # hangcheck, no freeze). Upstream's image keeps the GPU always on (passport-gpu-on.conf) and 66 ms
+    # (passport-gpu-autosuspend.conf) gave lockups; with "on" the GPU stayed powered at 450 MHz at idle.
+    write /sys/devices/platform/soc/fdb00000.gpu/power/autosuspend_delay_ms 1000
+    write /sys/devices/platform/soc/fdb00000.gpu/power/control auto
 
 on fs
     write /dev/kmsg "passport-init: fs (system and vendor came from first stage; mounting the rest)"

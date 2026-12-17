@@ -1,0 +1,6 @@
+on init
+    # parts/13-heat boot 84: GPU runtime suspend, 1 s delay (no freeze in idle or 5 min real use).
+    write /sys/devices/platform/soc/fdb00000.gpu/power/autosuspend_delay_ms 1000
+    write /sys/devices/platform/soc/fdb00000.gpu/power/control auto
+    # Real-time tasks do not force full CPU speed (kernel default 1024; Android phones use 0).
+    write /proc/sys/kernel/sched_util_clamp_min_rt_default 0
