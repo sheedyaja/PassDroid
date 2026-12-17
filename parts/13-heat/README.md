@@ -306,4 +306,6 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
 - Boot 87 (after a battery-out restart): loaded live from /data/local/tmp at 309 s. Battery 44.8 C, 100 % Full,
   +172 mA. Limit set to 40 C: "battery hot (44777 mC, pmic hot 0): charging stop, was on, rc 0", current 0 within
   3 s. Limit back to 45 C: stays stopped (45.1 C > 42 C resume point). 39000 refused (range 40000..50000).
-  PMIC hot comparator read 0 at 44.8 C. Log text "m°C" changed to "mC" in the source (cosmetic, needs a rebuild).
+  PMIC hot comparator read 0 at 44.8 C. The tested binary goes into vendor v53 as built.
+- Vendor v53 = v52 + this passport-usbin.ko in /lib/modules (mode 0644, 0:0, vendor_file; e2fsck clean; cksum
+  2574379554). Written to the card over v52 on 2026-12-17, read back OK. The charge stop now loads at every boot.

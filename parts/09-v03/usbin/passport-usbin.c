@@ -153,14 +153,14 @@ static const struct kernel_param_ops jeita_hot_ops = {
 	.get = param_get_int,
 };
 module_param_cb(jeita_hot_mc, &jeita_hot_ops, &jeita_hot_mc, 0644);
-MODULE_PARM_DESC(jeita_hot_mc, "Hot stop threshold in mC, 40000..50000 (default 45000)");
+MODULE_PARM_DESC(jeita_hot_mc, "Hot stop threshold in m°C, 40000..50000 (default 45000)");
 module_param(jeita_cold_mc, int, 0644);
-MODULE_PARM_DESC(jeita_cold_mc, "Cold stop threshold in mC (default 0)");
+MODULE_PARM_DESC(jeita_cold_mc, "Cold stop threshold in m°C (default 0)");
 module_param(jeita_hyst_mc, int, 0644);
-MODULE_PARM_DESC(jeita_hyst_mc, "Resume this far inside the window, mC (default 3000)");
+MODULE_PARM_DESC(jeita_hyst_mc, "Resume this far inside the window, m°C (default 3000)");
 module_param(jeita_state, int, 0444);
 MODULE_PARM_DESC(jeita_state, "0 normal, 1 hot stop, 2 cold stop");
-static int jeita_temp = INT_MIN;	/* last battery-thermal reading, mC */
+static int jeita_temp = INT_MIN;	/* last battery-thermal reading, m°C */
 module_param(jeita_temp, int, 0444);
 
 struct usbin {
@@ -271,13 +271,13 @@ static void jeita_poll(struct usbin *u)
 		}
 		u->jeita_was_on = ctrl & r->chg_en;
 		ret = u->jeita_was_on ? regmap_write(u->map, chg_base + r->chg_ctrl, 0) : 0;
-		dev_warn(u->sdev, "battery %s (%d mC, pmic hot %d): charging stop, was %s, rc %d\n",
+		dev_warn(u->sdev, "battery %s (%d m°C, pmic hot %d): charging stop, was %s, rc %d\n",
 			 target == 1 ? "hot" : "cold", temp, hw_hot, u->jeita_was_on ? "on" : "off", ret);
 	} else {
 		ret = 0;
 		if (u->jeita_was_on && u->online)
 			ret = regmap_write(u->map, chg_base + r->chg_ctrl, r->chg_en);
-		dev_warn(u->sdev, "battery %d mC: charge stop ends, charging %s, rc %d\n", temp,
+		dev_warn(u->sdev, "battery %d m°C: charge stop ends, charging %s, rc %d\n", temp,
 			 u->jeita_was_on && u->online ? "on again" : "left as is", ret);
 		u->jeita_was_on = false;
 	}
