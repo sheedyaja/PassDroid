@@ -390,3 +390,4 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
   71-77 C (boot 93: 76-81 C). The 45 C battery step held the CPU ceiling at 960-1497 MHz; the 48 C step never fired.
   Draw about the same (0.9-1.4 A): the software decoder needs the same work at a lower clock. 0 RPM timeouts, 0 GPU
   lockups; one mdp "pp done time out" in the first minute of video.
+  The user confirms the 480p video stayed smooth with the battery caps.
