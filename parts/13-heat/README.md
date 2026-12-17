@@ -376,3 +376,7 @@ Screen off, off the cable, 120 s battery average (gauge noise about +-20 mA):
 - dt-trip-soft.py: per cpu0..3-thermal, 80 C -> states 2..6 (1728 -> 1190 MHz), new 90 C passive trip (hyst 3 C) ->
   states 6..10 (1190 -> 600 MHz); 108/110 C and 115 C critical unchanged. android.dtb 4143291936 57999, staged on BB10
   (old one kept as android.dtb.pre-soft, sums.txt updated, old list sums.txt.pre-soft). Not yet booted.
+- Boot 93 (bv3 + two-step trips), YouTube 480p 10 min, cable out: no lag (user). CPU zones 76-81 C, held at the 80 C
+  trip; cores mostly 1190-1728 MHz (boot 92: 600-1267 MHz and lag). GPU 200 MHz. ~0.9-1.6 A, battery 46-48 C.
+  The 90 C step never fired; cooling states back to 0 after. 0 RPM timeouts, 0 GPU lockups; one mdp "pp done time
+  out" at 97 s (start-up, before YouTube).
