@@ -274,3 +274,17 @@ first suspect. Silent resets also happened before it (boots 48-54), so this is n
 - Load 8.5 at 324 s, 5.1 at 382 s (post-boot work; io pressure avg300 14%).
 - Next, smallest first: (1) spread device IRQs over cpu1-3 (init rc, /proc/irq/N/smp_affinity); (2) find the
   smd-edge 320/s source; (3) Wi-Fi SDIO 529/s at idle; (4) IPI3 ~500/s per core, cause unknown.
+
+### Boot 84: full idle recheck (screen on, idle, charging)
+
+- Chip 60-65 C at idle with system CPU use under 6 %: idle heat is static power, not CPU work.
+- CPU idle: cpu0 0 s in `cpu-spc` (cpuidle-qcom-spm `cpu0_spc=0` on purpose, IDLE-POWER-CANDIDATES.md #5);
+  moving IRQs off cpu0 does not change it. cpu1-3 about 220 s of 540 s in `cpu-spc`.
+- Whole-chip sleep: vmin +0 and xosd +0 in 20 s (never, as before).
+- Real-time boost: `sched_util_clamp_min_rt_default` = 1024 (kernel default). Set live to 0: no change at idle
+  (full speed 2.7 % -> 3.9 % of time, 61 C both). Kept as a candidate for load (video), not for idle.
+- GPU: `power/control=on` from init.passport.rc:43, runtime active 592 s of 628 s, oxili_gfx3d_clk on at 450 MHz.
+  Live test `control=auto`, `autosuspend_delay_ms=1000`: GPU suspended at once, no hangcheck in 3 min idle,
+  temperatures -1 to -2 C in 3 min. User test under real use pending.
+- Voltage: speed1-pvs14-v1 ladder already in place (parts/02-boot-glue/dts-patches/01-cpu-opp-pvs14.patch).
+- Wi-Fi power save on, signal -81 dBm. Screen brightness 1124/4095.
