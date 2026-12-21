@@ -71,3 +71,16 @@ show this. The fuel gauge reports 34.0 C while the battery thermistor (PMIC ADC 
 protection uses) reports 50 C. The gauge shows only whole values (25.0, 30.0, 34.0), so do not trust it. Android uses the
 gauge value, so Android does not see a hot battery. The user reports smooth video at the 384 MHz limit. The L2 clock
 stays at 1728 MHz with the patch off, which may add heat; not measured. Video decoding is in software.
+
+360p against the hour test (2026-12-21 20:25, 15 min, same boot, cable in, same screen brightness): no useful difference.
+The quality of the hour test was asked as 480p but not checked.
+
+| Minutes | 360p: chip, battery, limit | Hour test: chip, battery, limit |
+|---|---|---|
+| 0 | 78 C, 40.7 C, 1574 MHz | 72 C, 40.5 C, 1728 MHz |
+| 6 | 80 C, 44.1 C, 960 MHz | 78 C, 43.5 C, 1267 MHz |
+| 12 | 78 C, 46.4 C, 384 MHz | 78 C, 45.9 C, 384 MHz |
+| 15 | 77 C, 46.6 C, 384 MHz | 76 C, 46.3 C, 384 MHz |
+
+So a lower video quality does not fix the heat. The decoder used 42 to 65 % of a core at 960 MHz or more, and 163 to 174 %
+at the 384 MHz limit: the same work takes longer at a lower clock. Next: battery current with the cable out, per part.
