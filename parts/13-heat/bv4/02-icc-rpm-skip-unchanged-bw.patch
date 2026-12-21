@@ -1,0 +1,39 @@
+--- a/drivers/interconnect/qcom/icc-rpm.h	2026-12-17 14:31:18.501417300 +0000
++++ b/drivers/interconnect/qcom/icc-rpm.h	2026-12-17 14:31:18.529928200 +0000
+@@ -127,6 +127,9 @@
+ 	u16 ab_coeff;
+ 	u16 ib_coeff;
+ 	u32 bus_clk_rate[QCOM_SMD_RPM_STATE_NUM];
++	/* Passport: last bandwidth the RPM accepted per context (valid = sent at least once) */
++	u64 rpm_bw_sent[QCOM_SMD_RPM_STATE_NUM];
++	bool rpm_bw_valid[QCOM_SMD_RPM_STATE_NUM];
+ };
+ 
+ struct qcom_icc_desc {
+--- a/drivers/interconnect/qcom/icc-rpm.c	2026-12-17 14:31:18.511926000 +0000
++++ b/drivers/interconnect/qcom/icc-rpm.c	2026-12-17 14:31:18.533925700 +0000
+@@ -275,6 +275,14 @@
+ 	for (rpm_ctx = 0; rpm_ctx < QCOM_SMD_RPM_STATE_NUM; rpm_ctx++) {
+ 		bw_bps = icc_units_to_bps(bw[rpm_ctx]);
+ 
++		/*
++		 * Passport: the RPM already holds this value. Resending it on every icc_set_bw() (each CPU
++		 * OPP change, patch 0006) flooded the RPM until it stopped reading the SMD FIFO.
++		 */
++		if (qn->rpm_bw_valid[rpm_ctx] && qn->rpm_bw_sent[rpm_ctx] == bw_bps)
++			continue;
++		qn->rpm_bw_valid[rpm_ctx] = false;
++
+ 		if (qn->mas_rpm_id != -1 && !qn->mas_rpm_id_rejected) {
+ 			ret = qcom_icc_rpm_smd_send(rpm_ctx,
+ 						    RPM_BUS_MASTER_REQ,
+@@ -310,6 +318,9 @@
+ 					return ret;
+ 			}
+ 		}
++
++		qn->rpm_bw_sent[rpm_ctx] = bw_bps;
++		qn->rpm_bw_valid[rpm_ctx] = true;
+ 	}
+ 
+ 	return 0;

@@ -1,0 +1,186 @@
+soc: qcom: passport-l2: scale the Krait L2 clock with the CPUs
+
+krait-cc leaves the L2 at its boot rate (1728 MHz). Follow the vendor acpuclock-8974 table:
+L2 rate = level paired with the fastest CPU's OPP; lowered before a CPU slows, raised after it
+sped up.
+
+--- a/drivers/soc/qcom/Kconfig	2026-12-17 09:05:35.156324000 +0000
++++ b/drivers/soc/qcom/Kconfig	2026-12-17 09:05:35.181861000 +0000
+@@ -341,3 +341,12 @@
+ 	  passport_handoff.tzc=. Without tzp the kick is skipped.
+ 
+ 	  If unsure, say N.
++
++config PASSPORT_L2_SCALE
++	bool "BlackBerry Passport: scale the Krait L2 clock with the CPUs"
++	depends on KRAITCC && CPU_FREQ && OF
++	help
++	  Runs the L2 cache at the rate the vendor MSM8974 kernel pairs with
++	  the fastest CPU's operating point, instead of leaving it at the boot
++	  rate. Needed before the CPU rail can follow the per-chip (PVS)
++	  voltages.
+--- a/drivers/soc/qcom/Makefile	2026-12-17 09:05:35.138310700 +0000
++++ b/drivers/soc/qcom/Makefile	2026-12-17 09:05:35.170350800 +0000
+@@ -42,3 +42,4 @@
+ obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
+ obj-$(CONFIG_QCOM_UBWC_CONFIG) += ubwc_config.o
+ obj-$(CONFIG_PASSPORT_HANDOFF) += passport-handoff.o
++obj-$(CONFIG_PASSPORT_L2_SCALE) += passport-l2.o
+--- a/drivers/soc/qcom/passport-l2.c	1970-01-01 00:00:00.000000000 +0000
++++ b/drivers/soc/qcom/passport-l2.c	2026-12-17 09:05:35.169352000 +0000
+@@ -0,0 +1,155 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * BlackBerry Passport (MSM8974 Pro, Krait 400): scale the L2 cache clock with the CPUs.
++ *
++ * krait-cc sets the L2 once at probe and leaves it at the boot rate (1728 MHz). The vendor kernel
++ * (msm-3.4 acpuclock-8974.c, acpu_freq_tbl_2p3g_*) instead gives every CPU operating point an L2
++ * level and runs the L2 at the highest level any CPU asks for. l2_map below is that table folded
++ * onto the Passport's OPP ladder. All four cores share one rail, so the rail is never below the
++ * voltage of the fastest core, which is also the core that picks the L2 rate. Before this, the
++ * L2 stayed at 1728 MHz while all cores sat at low rates; with the pvs10 undervolt that hung the
++ * phone (a 1728 MHz L2 on an ~810 mV rail).
++ *
++ * Ordering, from cpufreq transition notifiers (cpufreq-dt; the OPP core raises the voltage before
++ * the clock and lowers it after):
++ *   slowing down: lower the L2 at PRECHANGE, before the CPU clock and voltage go down;
++ *   speeding up:  raise the L2 at POSTCHANGE, after the CPU clock (and voltage) went up.
++ * A failed transition is replayed by the core with old/new swapped, which undoes the step.
++ *
++ * passport_l2.enable=0 on the command line leaves the L2 at the boot rate.
++ * /sys/module/passport_l2/parameters/l2_khz shows the current L2 rate.
++ */
++#include <linux/clk.h>
++#include <linux/cpu.h>
++#include <linux/cpufreq.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++
++static const struct {
++	unsigned int cpu_khz;	/* highest CPU rate of this row */
++	unsigned int l2_khz;
++} l2_map[] = {
++	{  300000,  300000 },
++	{  384000,  345600 },
++	{  600000,  499200 },
++	{  883200,  576000 },
++	{  960000,  960000 },
++	{ 1190400, 1036800 },
++	{ 1267200, 1267200 },
++	{ 1344000, 1344000 },
++	{ 1420800, 1420800 },
++	{ 1497600, 1497600 },
++	{ 1651200, 1574400 },
++	{ 1881600, 1651200 },
++	{ UINT_MAX, 1728000 },
++};
++
++static bool enable = true;
++module_param(enable, bool, 0444);
++static unsigned int l2_khz;
++module_param(l2_khz, uint, 0444);
++static unsigned int set_errors;
++module_param(set_errors, uint, 0444);
++
++static struct clk *l2_clk;
++static DEFINE_MUTEX(l2_lock);
++/* Per CPU: the rate its voltage is known to cover. UINT_MAX until its first transition. */
++static unsigned int cover_khz[NR_CPUS];
++
++static unsigned int l2_for(unsigned int cpu_khz)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(l2_map) - 1; i++)
++		if (cpu_khz <= l2_map[i].cpu_khz)
++			break;
++	return l2_map[i].l2_khz;
++}
++
++static void l2_update(void)
++{
++	unsigned int cpu, top = 0, want;
++	int ret;
++
++	for_each_online_cpu(cpu)
++		top = max(top, cover_khz[cpu]);
++	want = l2_for(top);
++	if (want == l2_khz)
++		return;
++	ret = clk_set_rate(l2_clk, want * 1000UL);
++	if (ret) {
++		set_errors++;
++		pr_warn_ratelimited("passport-l2: set %u kHz failed: %d\n", want, ret);
++	}
++	l2_khz = clk_get_rate(l2_clk) / 1000;
++}
++
++static int l2_transition(struct notifier_block *nb, unsigned long val, void *data)
++{
++	struct cpufreq_freqs *f = data;
++	unsigned int cpu;
++
++	if (!((val == CPUFREQ_PRECHANGE && f->new < f->old) ||
++	      (val == CPUFREQ_POSTCHANGE && f->new > f->old)))
++		return NOTIFY_OK;
++
++	mutex_lock(&l2_lock);
++	for_each_cpu(cpu, f->policy->cpus)
++		cover_khz[cpu] = f->new;
++	l2_update();
++	mutex_unlock(&l2_lock);
++	return NOTIFY_OK;
++}
++
++static struct notifier_block l2_nb = {
++	.notifier_call = l2_transition,
++};
++
++static int __init passport_l2_init(void)
++{
++	struct of_phandle_args args = { .args_count = 1, .args = { 4 } };	/* krait-cc l2_mux */
++	unsigned int cpu;
++	int i, ret;
++
++	if (!of_machine_is_compatible("blackberry,passport"))
++		return 0;
++
++	args.np = of_find_compatible_node(NULL, NULL, "qcom,krait-cc-v2");
++	if (!args.np)
++		return 0;
++	l2_clk = of_clk_get_from_provider(&args);
++	of_node_put(args.np);
++	if (IS_ERR(l2_clk)) {
++		pr_warn("passport-l2: no L2 clock: %ld\n", PTR_ERR(l2_clk));
++		l2_clk = NULL;
++		return 0;
++	}
++	l2_khz = clk_get_rate(l2_clk) / 1000;
++
++	for (i = 0; i < ARRAY_SIZE(l2_map); i++)
++		pr_info("passport-l2: cpu <= %u kHz -> L2 %u kHz (rounds to %ld)\n",
++			l2_map[i].cpu_khz, l2_map[i].l2_khz,
++			clk_round_rate(l2_clk, l2_map[i].l2_khz * 1000UL) / 1000);
++
++	if (!enable) {
++		pr_info("passport-l2: disabled, L2 stays at %u kHz\n", l2_khz);
++		return 0;
++	}
++
++	mutex_lock(&l2_lock);
++	for_each_possible_cpu(cpu)
++		cover_khz[cpu] = UINT_MAX;
++	mutex_unlock(&l2_lock);
++
++	ret = cpufreq_register_notifier(&l2_nb, CPUFREQ_TRANSITION_NOTIFIER);
++	if (ret) {
++		pr_warn("passport-l2: notifier: %d\n", ret);
++		return 0;
++	}
++	pr_info("passport-l2: L2 follows the fastest CPU, now %u kHz\n", l2_khz);
++	return 0;
++}
++late_initcall_sync(passport_l2_init);
