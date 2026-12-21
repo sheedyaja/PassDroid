@@ -46,3 +46,11 @@ One start proves nothing yet: with the L2 patch on, 2 of 4 starts were good. Mor
 Second start with the L2 patch off (2026-12-21 17:34, launched from the Mac, probably without a battery pull): good.
 600 of 600 pings answered in 10 min, no Wi-Fi, RPM or GPU timeout, no kernel WARNING. The first start ended cleanly
 after 33 min. Score: L2 patch on, 2 of 4 starts good; L2 patch off, 2 of 2 good.
+
+Third start with the L2 patch off (2026-12-21 18:12, launched from the Mac after a new BB10 start): good. 600 of 600
+pings answered in 10 min, no Wi-Fi, RPM or GPU timeout, no kernel WARNING.
+
+Result: L2 patch on, 2 of 4 starts good; L2 patch off, 3 of 3 good. The L2 patch is the likely cause of the early resets,
+but the sample is small (three good starts in a row have a chance of 1 in 8 at a 50 % failure rate). Setting for daily
+use: bv4 with `passport_l2.enable=0`, so only the RPM message patch is active. Older silent resets on bv3 (for example
+boot 95, 89 % battery, 1909 s) are a separate open fault.
