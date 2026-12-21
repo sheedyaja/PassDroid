@@ -23,4 +23,4 @@ a core that never changed its clock keeps the L2 at 1728 MHz (safe, but no gain)
   not enough to blame bv4: repeat it, and go back to bv3 if it happens again.
 - How the last boots ended: 94 and 97 clean shutdowns (97 at 0 %); 95 without a shutdown line at 89 %, 3.93 V, 1909 s
   (a silent reset); 96 without one at 9 %, but the cell was at 2.97 V under a 1 A load, so probably an empty battery;
-  98 without one at 13 % on USB power, cause not known yet.
+  98 was ended by the user, so it is not a reset.
