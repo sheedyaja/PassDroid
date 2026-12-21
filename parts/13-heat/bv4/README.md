@@ -42,3 +42,7 @@ then one patch at a time (the L2 patch is the first suspect: many CPU speed chan
 L2 patch off (2026-12-21 16:55, `passport_l2.enable=0` in the device tree, RPM patch still on, launched by hand): first
 start good. Up more than 15 min, 600 of 600 pings answered in 10 min, no Wi-Fi, RPM or GPU timeout, one kernel WARNING.
 One start proves nothing yet: with the L2 patch on, 2 of 4 starts were good. More starts are needed.
+
+Second start with the L2 patch off (2026-12-21 17:34, launched from the Mac, probably without a battery pull): good.
+600 of 600 pings answered in 10 min, no Wi-Fi, RPM or GPU timeout, no kernel WARNING. The first start ended cleanly
+after 33 min. Score: L2 patch on, 2 of 4 starts good; L2 patch off, 2 of 2 good.
