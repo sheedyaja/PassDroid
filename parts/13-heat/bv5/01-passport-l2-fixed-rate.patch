@@ -1,0 +1,46 @@
+--- a/drivers/soc/qcom/passport-l2.c
++++ b/drivers/soc/qcom/passport-l2.c
+@@ -16,6 +16,7 @@
+  *   speeding up:  raise the L2 at POSTCHANGE, after the CPU clock (and voltage) went up.
+  * A failed transition is replayed by the core with old/new swapped, which undoes the step.
+  *
++ * passport_l2.fixed_khz=N sets the L2 once to N kHz (at most 499200) and does not scale it.
+  * passport_l2.enable=0 on the command line leaves the L2 at the boot rate.
+  * /sys/module/passport_l2/parameters/l2_khz shows the current L2 rate.
+  */
+@@ -49,6 +50,12 @@
+ 
+ static bool enable = true;
+ module_param(enable, bool, 0444);
++/* Set the L2 once at boot and never change it. 499.2 MHz is the vendor L2 rate for the lowest rail
++ * voltage (CPU <= 600 MHz), so it is covered at every CPU rate; faster fixed rates are refused.
++ */
++#define L2_FIXED_MAX_KHZ 499200
++static unsigned int fixed_khz;
++module_param(fixed_khz, uint, 0444);
+ static unsigned int l2_khz;
+ module_param(l2_khz, uint, 0444);
+ static unsigned int set_errors;
+@@ -134,6 +141,22 @@
+ 			l2_map[i].cpu_khz, l2_map[i].l2_khz,
+ 			clk_round_rate(l2_clk, l2_map[i].l2_khz * 1000UL) / 1000);
+ 
++	if (fixed_khz) {
++		if (fixed_khz > L2_FIXED_MAX_KHZ) {
++			pr_warn("passport-l2: fixed_khz %u is above %u, ignored\n",
++				fixed_khz, L2_FIXED_MAX_KHZ);
++			return 0;
++		}
++		ret = clk_set_rate(l2_clk, fixed_khz * 1000UL);
++		if (ret) {
++			set_errors++;
++			pr_warn("passport-l2: set %u kHz failed: %d\n", fixed_khz, ret);
++		}
++		l2_khz = clk_get_rate(l2_clk) / 1000;
++		pr_info("passport-l2: L2 fixed at %u kHz\n", l2_khz);
++		return 0;
++	}
++
+ 	if (!enable) {
+ 		pr_info("passport-l2: disabled, L2 stays at %u kHz\n", l2_khz);
+ 		return 0;
