@@ -67,5 +67,7 @@ too hot. No reset, no Wi-Fi, RPM, GPU or display timeout; one "spurious spmi irq
 | 59 | 83 C | 50.3 C | 384 MHz |
 
 The limits (CPU 384 MHz, GPU 100 to 200 MHz) do not stop the rise. The earlier 14-minute test (boot 94) was too short to
-show this. The fuel gauge reports 34.0 C at the same time as the battery sensor reports 50 C; not explained. The L2 clock
+show this. The fuel gauge reports 34.0 C while the battery thermistor (PMIC ADC `batt_therm`, the input that the vendor
+protection uses) reports 50 C. The gauge shows only whole values (25.0, 30.0, 34.0), so do not trust it. Android uses the
+gauge value, so Android does not see a hot battery. The user reports smooth video at the 384 MHz limit. The L2 clock
 stays at 1728 MHz with the patch off, which may add heat; not measured. Video decoding is in software.
