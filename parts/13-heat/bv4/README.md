@@ -9,3 +9,8 @@ unchanged. Goal: fewer silent resets. It is not a heat fix: L2 at 1728 or 384 MH
 
 Built 2026-12-21, zImage-bv4 cksum 347930580, 8062424 bytes, release 7.3.8-passport-m3-ge82b94abbad0 (same modules).
 Not staged and not tested on the phone yet.
+
+Review by Command Code (source only, 2026-12-21): no serious fault. Checked: L2 clock index, sleeping context, lock
+order, L2 rates (300 MHz becomes 307.2 MHz), resend after a failed RPM request. Three low risks, all theoretical:
+a failed CPU speed-up can raise the L2 for a moment; a failed L2 change cannot stop the CPU voltage from going down;
+a core that never changed its clock keeps the L2 at 1728 MHz (safe, but no gain). Watch set_errors in the test.
