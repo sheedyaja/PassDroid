@@ -24,3 +24,7 @@ a core that never changed its clock keeps the L2 at 1728 MHz (safe, but no gain)
 - How the last boots ended: 94 and 97 clean shutdowns (97 at 0 %); 95 without a shutdown line at 89 %, 3.93 V, 1909 s
   (a silent reset); 96 without one at 9 %, but the cell was at 2.97 V under a 1 A load, so probably an empty battery;
   98 was ended by the user, so it is not a reset.
+
+Second run (boot 99): 840 s, ended by a battery pull. Wi-Fi connected, no rxctl timeout, no RPM timeout. So the Wi-Fi
+stop is not permanent with bv4: one of two starts. One kernel warning at 285 s, `spurious spmi irq received for
+apid=40`, in the charger input poll; the phone went on. The PMIC interrupt is masked by the gate, not part of bv4.
