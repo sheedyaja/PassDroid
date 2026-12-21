@@ -28,3 +28,8 @@ a core that never changed its clock keeps the L2 at 1728 MHz (safe, but no gain)
 Second run (boot 99): 840 s, ended by a battery pull. Wi-Fi connected, no rxctl timeout, no RPM timeout. So the Wi-Fi
 stop is not permanent with bv4: one of two starts. One kernel warning at 285 s, `spurious spmi irq received for
 apid=40`, in the charger input poll; the phone went on. The PMIC interrupt is masked by the gate, not part of bv4.
+
+Third start (2026-12-21 14:26): hand-off at 14:26:09, then BB10 started again at 14:27:46. No boot folder on the card, so
+the kernel reset before the initrd wrote its first log (inside about the first 26 s). BB10 had been up for more than
+three minutes, so waiting longer after BB10 starts does not prevent it. bv4 so far: 3 starts, 2 ran, 1 early reset.
+Lune Pass reports early resets too (3 of 8 starts) with a different kernel.
