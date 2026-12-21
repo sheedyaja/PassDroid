@@ -14,3 +14,13 @@ Review by Command Code (source only, 2026-12-21): no serious fault. Checked: L2 
 order, L2 rates (300 MHz becomes 307.2 MHz), resend after a failed RPM request. Three low risks, all theoretical:
 a failed CPU speed-up can raise the L2 for a moment; a failed L2 change cannot stop the CPU voltage from going down;
 a core that never changed its clock keeps the L2 at 1728 MHz (safe, but no gain). Watch set_errors in the test.
+
+## First phone run (boot 98, 2026-12-21)
+
+- bv4 boots; L2 scaling is on. 0 RPM timeouts, 0 GPU lockups in 10309 s (2 h 52 min).
+- Wi-Fi stopped at 195 s: `brcmf_sdio_bus_rxctl: resumed on timeout`, then every scan fails with -110 until the end.
+  Boots 94-97 (bv3) do not show it. The only earlier case came right after a suspend test (boot 66). One bv4 boot is
+  not enough to blame bv4: repeat it, and go back to bv3 if it happens again.
+- How the last boots ended: 94 and 97 clean shutdowns (97 at 0 %); 95 without a shutdown line at 89 %, 3.93 V, 1909 s
+  (a silent reset); 96 without one at 9 %, but the cell was at 2.97 V under a 1 A load, so probably an empty battery;
+  98 without one at 13 % on USB power, cause not known yet.
