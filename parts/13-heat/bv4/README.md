@@ -33,3 +33,8 @@ Third start (2026-12-21 14:26): hand-off at 14:26:09, then BB10 started again at
 the kernel reset before the initrd wrote its first log (inside about the first 26 s). BB10 had been up for more than
 three minutes, so waiting longer after BB10 starts does not prevent it. bv4 so far: 3 starts, 2 ran, 1 early reset.
 Lune Pass reports early resets too (3 of 8 starts) with a different kernel.
+
+Fourth start (2026-12-21 14:54, card folder boot-100): reset without any error at 88 s, while Android was starting.
+Battery 86 % at 3.99 V, on USB power. So bv4: 4 starts, 2 ran, 2 resets in the first 90 s. The four bv3 starts before it
+had no reset in the first 90 s. The sample is small, but bv4 looks worse, not better. Next: bv3 again as the control,
+then one patch at a time (the L2 patch is the first suspect: many CPU speed changes while Android starts).
