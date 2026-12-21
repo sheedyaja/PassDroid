@@ -1,6 +1,6 @@
 # Kernel bv5: one fixed, low L2 rate
 
-Built 2026-12-21, not run yet. bv4 plus one option in `drivers/soc/qcom/passport-l2.c` (apply after both bv4 patches):
+Built 2026-12-21. bv4 plus one option in `drivers/soc/qcom/passport-l2.c` (apply after both bv4 patches):
 `passport_l2.fixed_khz=N` sets the L2 clock once at start and never changes it.
 
 - Why: the L2 stays at 1728 MHz while the shared CPU rail goes down to 800 mV. The vendor table pairs our 800 mV steps
@@ -12,3 +12,7 @@ Built 2026-12-21, not run yet. bv4 plus one option in `drivers/soc/qcom/passport
 - Cost: memory-heavy work gets slower. To measure.
 
 Release string and configuration are the same as bv4. zImage cksum 3370191307, 8063296 bytes.
+
+First start (2026-12-21 22:09, launched from the Mac, no battery pull before it): good. L2 at 499200 kHz, `set_errors` 0,
+Android start completed at 135 s. In 15 min: no Wi-Fi, RPM, GPU or display timeout, no kernel WARNING, 599 of 600 pings
+answered. Idle with the cable in: chip 49 C, battery 40 C. Heat and speed under load are not measured yet.
