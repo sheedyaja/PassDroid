@@ -38,3 +38,7 @@ Fourth start (2026-12-21 14:54, card folder boot-100): reset without any error a
 Battery 86 % at 3.99 V, on USB power. So bv4: 4 starts, 2 ran, 2 resets in the first 90 s. The four bv3 starts before it
 had no reset in the first 90 s. The sample is small, but bv4 looks worse, not better. Next: bv3 again as the control,
 then one patch at a time (the L2 patch is the first suspect: many CPU speed changes while Android starts).
+
+L2 patch off (2026-12-21 16:55, `passport_l2.enable=0` in the device tree, RPM patch still on, launched by hand): first
+start good. Up more than 15 min, 600 of 600 pings answered in 10 min, no Wi-Fi, RPM or GPU timeout, one kernel WARNING.
+One start proves nothing yet: with the L2 patch on, 2 of 4 starts were good. More starts are needed.
