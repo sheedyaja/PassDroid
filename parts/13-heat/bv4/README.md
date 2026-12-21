@@ -54,3 +54,18 @@ Result: L2 patch on, 2 of 4 starts good; L2 patch off, 3 of 3 good. The L2 patch
 but the sample is small (three good starts in a row have a chance of 1 in 8 at a 50 % failure rate). Setting for daily
 use: bv4 with `passport_l2.enable=0`, so only the RPM message patch is active. Older silent resets on bv3 (for example
 boot 95, 89 % battery, 1909 s) are a separate open fault.
+
+One-hour YouTube test on the same start (2026-12-21 18:27 to 19:28, L2 patch off, cable in, battery full): stable, but
+too hot. No reset, no Wi-Fi, RPM, GPU or display timeout; one "spurious spmi irq" WARNING (apid 43).
+
+| Minutes since the test start | Chip | Battery sensor | CPU limit |
+|---|---|---|---|
+| 2 | 74 C | 40.8 C | 1728 MHz |
+| 11 | 81 C | 45.3 C | 960 MHz |
+| 16 | 76 C | 46.6 C | 384 MHz |
+| 32 | 78 C | 48.2 C | 384 MHz |
+| 59 | 83 C | 50.3 C | 384 MHz |
+
+The limits (CPU 384 MHz, GPU 100 to 200 MHz) do not stop the rise. The earlier 14-minute test (boot 94) was too short to
+show this. The fuel gauge reports 34.0 C at the same time as the battery sensor reports 50 C; not explained. The L2 clock
+stays at 1728 MHz with the patch off, which may add heat; not measured. Video decoding is in software.
