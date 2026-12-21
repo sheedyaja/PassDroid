@@ -96,3 +96,21 @@ Battery power per state (2026-12-21 21:00 to 21:13, cable out, L2 patch off, 100
 
 The screen light costs about 0.15 W. The video adds 1.7 W to the home screen. The idle floor of 1.5 W has the CPU almost
 stopped (no deep sleep). The gauge current is a slow average: wait at least 90 s after a change of state.
+
+CPU limit test (2026-12-21 21:14 to 21:36, same video, cable out, normal light, start at 42 C or less): a lower limit
+gives no saving that this test can show.
+
+| Limit | Power | CPU use | Chip at the end |
+|---|---|---|---|
+| 960 MHz | 3.5 W | 56 % | 67 C |
+| 576 MHz (the driver used 384) | 3.6 W | 82 % | 65 C |
+| 1728 MHz | 3.4 W | 44 % | 73 C |
+| 1728 MHz, run at 21:09 | 3.9 W | 44 % | 72 C |
+
+Two runs of the same setting differ by 0.5 W, so smaller savings stay hidden. The chip was 6 to 8 C cooler with a limit.
+
+Idea for the next kernel, not tested: one fixed, low L2 rate, set once at start. The L2 stays at 1728 MHz now while the
+shared CPU rail goes down to 800 mV; the vendor table pairs that voltage with an L2 of 576 MHz or less. A fixed low L2 is
+inside the voltage limit at every CPU speed, and it avoids the many L2 changes of patch 01. It could help the silent
+resets and the heat. Against it: the resets of 2026-12-11 also came with the rail fixed at 985 mV, and memory-heavy work
+gets slower.
