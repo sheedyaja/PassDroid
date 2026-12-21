@@ -84,3 +84,15 @@ The quality of the hour test was asked as 480p but not checked.
 
 So a lower video quality does not fix the heat. The decoder used 42 to 65 % of a core at 960 MHz or more, and 163 to 174 %
 at the 384 MHz limit: the same work takes longer at a lower clock. Next: battery current with the cable out, per part.
+
+Battery power per state (2026-12-21 21:00 to 21:13, cable out, L2 patch off, 100 s settle time, 80 s average):
+
+| State | Current | Power | CPU use | Chip |
+|---|---|---|---|---|
+| Screen off | 360 mA | 1.5 W | 3 % | 51 C |
+| Home screen, normal light | 536 mA | 2.2 W | 5 % | 53 C |
+| Video, normal light | 966 mA | 3.9 W | 44 % | 72 C |
+| Video, low light | 930 mA | 3.7 W | 44 % | 77 C |
+
+The screen light costs about 0.15 W. The video adds 1.7 W to the home screen. The idle floor of 1.5 W has the CPU almost
+stopped (no deep sleep). The gauge current is a slow average: wait at least 90 s after a change of state.
