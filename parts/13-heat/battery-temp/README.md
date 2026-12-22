@@ -22,7 +22,7 @@ State: works on the phone. It is in the vendor image and loads by itself at star
 | New module, 6 readings in 55 s | 42.9 to 43.3 C | 42.9 to 43.3 C (the same each time) |
 
 `dumpsys battery` showed 432 (43.2 C), health Good. `live-test.sh` holds Android's battery values during the swap, so that
-the missing battery is not read as 0 %. Not tested: a hot battery (50 C and more), and loading at boot.
+the missing battery is not read as 0 %. Not tested: a hot battery (50 C and more).
 
 ## Startup check (2026-12-22, kernel bv4, L2 patch off, module in the vendor image)
 
