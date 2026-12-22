@@ -32,3 +32,6 @@ Power test, same method as bv4 (2026-12-22 08:04 to 08:21, cable out):
 
 The fixed low L2 gives no power saving that this method can see. The chip was 5 to 6 C cooler, but the bv5 run started
 with the battery 4.8 C cooler, so this is not proven. Conclusion: the L2 rate is not the main heat source.
+
+User report (2026-12-22): the phone feels slower on bv5. With no power saving and a slower phone, bv5 with
+`fixed_khz=499200` is not kept. Plan: back to bv4 with `passport_l2.enable=0` (3 of 3 good starts, 3 h 37 min run).
