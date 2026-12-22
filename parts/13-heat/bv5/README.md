@@ -16,3 +16,19 @@ Release string and configuration are the same as bv4. zImage cksum 3370191307, 8
 First start (2026-12-21 22:09, launched from the Mac, no battery pull before it): good. L2 at 499200 kHz, `set_errors` 0,
 Android start completed at 135 s. In 15 min: no Wi-Fi, RPM, GPU or display timeout, no kernel WARNING, 599 of 600 pings
 answered. Idle with the cable in: chip 49 C, battery 40 C. Heat and speed under load are not measured yet.
+
+Overnight run (2026-12-21 22:09 to 2026-12-22 08:04, 9.9 h, mostly idle with the cable in): no reset, no Wi-Fi, RPM or
+GPU timeout, two display "pp done" timeouts, `set_errors` 0. Highest battery 43.3 C, chip at rest 41 to 43 C.
+
+Power test, same method as bv4 (2026-12-22 08:04 to 08:21, cable out):
+
+| State | bv4 (L2 1728 MHz) | bv5 (L2 499 MHz) |
+|---|---|---|
+| Screen off | 1.50 W | 1.53 W |
+| Home screen, normal light | 2.20 W | 2.27 W |
+| Video, normal light | 3.4 to 3.9 W | 3.72 W |
+| Video, low light | 3.73 W | 3.47 W |
+| Chip at the end of the video steps | 72 C, 77 C | 67 C, 71 C |
+
+The fixed low L2 gives no power saving that this method can see. The chip was 5 to 6 C cooler, but the bv5 run started
+with the battery 4.8 C cooler, so this is not proven. Conclusion: the L2 rate is not the main heat source.
