@@ -1,5 +1,7 @@
 # Lune Pass (gitlab.com/nlunyev/bb-passport-debian-by-lune): what helps the Android port
 
+This first study is incomplete. The full study of all 19 patches is in `lune-pass-detailed.md`.
+
 Read 2026-12-21 at commit aa9851a4. Source reading only: nothing was run on our phone. Same phone model and same
 7.3.8 base kernel. Its kernel patches are GPL-2.0.
 
