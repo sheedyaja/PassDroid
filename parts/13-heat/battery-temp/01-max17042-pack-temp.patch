@@ -1,0 +1,136 @@
+power: supply: max17042: take the Passport pack temperature from the PM8941 thermistor
+
+The gauge's thermistor input is not connected to the pack, so Android saw 34 C at a real 50 C.
+TEMP and HEALTH now use the "battery-thermal" zone (at most one ADC read per 10 s). Before the zone
+exists, the gauge register is used as before. Applies after parts/01-kernel-config/patches/max17042-present.patch.
+SPDX-License-Identifier: GPL-2.0
+
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -22,6 +22,7 @@
+ #include <linux/power/max17042_battery.h>
+ #include <linux/of.h>
+ #include <linux/regmap.h>
++#include <linux/thermal.h>
+ 
+ /* Status register bits */
+ #define STATUS_POR_BIT         (1 << 1)
+@@ -93,6 +94,15 @@
+ 	int    vmax;	/* in millivolts */
+ 	int    temp_min;	/* in tenths of degree Celsius */
+ 	int    temp_max;	/* in tenths of degree Celsius */
++
++	/* Passport: pack thermistor on the PM8941 (max17042_pack_temp) */
++	struct delayed_work pack_work;
++	struct thermal_zone_device *pack_tz;
++	unsigned long pack_next;	/* jiffies of the next ADC read */
++	int    pack_temp;		/* last accepted, tenths of degree Celsius */
++	int    pack_suspect;		/* a jump waiting for a second reading */
++	bool   pack_valid;
++	bool   pack_suspect_set;
+ };
+ 
+ static enum power_supply_property max17042_battery_props[] = {
+@@ -126,12 +136,87 @@
+ 	POWER_SUPPLY_PROP_CURRENT_AVG,
+ };
+ 
++/*
++ * Passport: the pack thermistor is wired to the PM8941 ADC, not to this gauge, so
++ * the TEMP register is not the pack temperature (34 C shown at a real 50 C).
++ * Take it from the "battery-thermal" zone.
++ */
++#define PACK_ZONE		"battery-thermal"
++#define PACK_READ_MS		10000	/* each read is an ADC conversion */
++#define PACK_JUMP		100	/* 10 C */
++
++static DEFINE_MUTEX(pack_lock);
++
++/*
++ * The zone is looked up here and not in get_property: the power supply core reads
++ * TEMP with its own thermal zone locked, and the thermal core takes its zone list
++ * lock before a zone lock.
++ */
++static void max17042_pack_work(struct work_struct *work)
++{
++	struct max17042_chip *chip = container_of(to_delayed_work(work),
++						  struct max17042_chip, pack_work);
++	struct thermal_zone_device *tz = thermal_zone_get_zone_by_name(PACK_ZONE);
++
++	if (IS_ERR_OR_NULL(tz)) {
++		/* the ADC and thermistor drivers may load after the gauge */
++		schedule_delayed_work(&chip->pack_work, 5 * HZ);
++		return;
++	}
++	smp_store_release(&chip->pack_tz, tz);
++	dev_info(chip->dev, "temperature from " PACK_ZONE "\n");
++	power_supply_changed(chip->battery);
++}
++
++/* 0 and *temp in tenths of a degree, or an error when there is no reading yet. */
++static int max17042_pack_temp(struct max17042_chip *chip, int *temp)
++{
++	struct thermal_zone_device *tz = smp_load_acquire(&chip->pack_tz);
++	int mc, t, ret = 0;
++
++	if (!tz)
++		return -ENODEV;
++
++	mutex_lock(&pack_lock);
++	if (chip->pack_valid && time_before(jiffies, chip->pack_next))
++		goto out;
++	chip->pack_next = jiffies + msecs_to_jiffies(PACK_READ_MS);
++
++	ret = thermal_zone_get_temp(tz, &mc);
++	if (ret)
++		goto out;
++	t = mc / 100;
++	/*
++	 * Android powers off on one hot reading. Accept a jump only when the next
++	 * reading agrees with it.
++	 */
++	if (chip->pack_valid && abs(t - chip->pack_temp) > PACK_JUMP &&
++	    !(chip->pack_suspect_set && abs(t - chip->pack_suspect) <= PACK_JUMP)) {
++		chip->pack_suspect = t;
++		chip->pack_suspect_set = true;
++		goto out;
++	}
++	chip->pack_suspect_set = false;
++	chip->pack_temp = t;
++	chip->pack_valid = true;
++out:
++	if (chip->pack_valid) {
++		*temp = chip->pack_temp;	/* on a failed read: the last good value */
++		ret = 0;
++	}
++	mutex_unlock(&pack_lock);
++	return ret;
++}
++
+ static int max17042_get_temperature(struct max17042_chip *chip, int *temp)
+ {
+ 	int ret;
+ 	u32 data;
+ 	struct regmap *map = chip->regmap;
+ 
++	if (!max17042_pack_temp(chip, temp))
++		return 0;
++
+ 	ret = regmap_read(map, MAX17042_TEMP, &data);
+ 	if (ret < 0)
+ 		return ret;
+@@ -1559,6 +1644,14 @@
+ 		WRITE_ONCE(chip->init_complete, true);
+ 	}
+ 
++	if (of_machine_is_compatible("blackberry,passport")) {
++		ret = devm_delayed_work_autocancel(dev, &chip->pack_work,
++						   max17042_pack_work);
++		if (ret)
++			return ret;
++		schedule_delayed_work(&chip->pack_work, 0);
++	}
++
+ 	return 0;
+ }
+ 
