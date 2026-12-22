@@ -35,3 +35,6 @@ with the battery 4.8 C cooler, so this is not proven. Conclusion: the L2 rate is
 
 User report (2026-12-22): the phone feels slower on bv5. With no power saving and a slower phone, bv5 with
 `fixed_khz=499200` is not kept. Plan: back to bv4 with `passport_l2.enable=0` (3 of 3 good starts, 3 h 37 min run).
+
+Back on bv4 with `passport_l2.enable=0` (2026-12-22 08:46). bv5 ended cleanly after 10 h 32 min with no Wi-Fi or RPM
+error. bv5 and its device tree stay on BB10 as zImage.bv5 and android.dtb.l2fix.
