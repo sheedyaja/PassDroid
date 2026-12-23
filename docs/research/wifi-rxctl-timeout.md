@@ -1,5 +1,7 @@
 # Wi-Fi chip stops with rxctl timeouts: causes and recovery (Command Code study, 2026-12-21)
 
+Update 2026-12-23: probable cause and fix in parts/07-connectivity-power/wifi-irq/README.md.
+
 Source reading only. The draft patch is not built and not tested.
 
 

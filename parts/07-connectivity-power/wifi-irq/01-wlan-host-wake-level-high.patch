@@ -1,0 +1,16 @@
+Wi-Fi: the BCM4339 host-wake interrupt (GPIO 77) is a high level, not a falling edge.
+
+--- a/launcher/dts/qcom-msm8974pro-blackberry-passport.dts
++++ b/launcher/dts/qcom-msm8974pro-blackberry-passport.dts
+@@ -190,9 +190,9 @@
+ 
+ 		/*
+ 		 * WL_HOST_WAKE: TLMM GPIO 77 (measured on phone), out-of-band interrupt.
+-		 * EDGE_FALLING copied from sparrow. Trigger type UNVERIFIED for the Passport.
++		 * Active high, idle low (measured on phone). brcmfmac expects a level: an edge can be missed.
+ 		 */
+-		interrupts-extended = <&tlmm 77 IRQ_TYPE_EDGE_FALLING>;
++		interrupts-extended = <&tlmm 77 IRQ_TYPE_LEVEL_HIGH>;
+ 		interrupt-names = "host-wake";
+ 
+ 		pinctrl-names = "default";
