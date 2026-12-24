@@ -35,8 +35,16 @@ before every go, and never deletes a program copy (the helper does that once per
 45.0 °C, as on the phone since 2026-12-15. Reasons and causes: DESIGN.md section 3.
 
 Host tests only: `test-android-go.sh` 89/89, `test-helper.sh` 47/47, `test-android-install.sh` 42/42 (each under sh and
-dash), `test-mk-android-kit.sh` 37/37. The new checks fail on the old scripts (16 and 2). Not yet on the phone. Not
-checked there: `on -C N`, `/dev/thermal/tsens5` and `/dev/shmem` under this BB10 release.
+dash), `test-mk-android-kit.sh` 37/37. The new checks fail on the old scripts (16 and 2).
+
+On the phone (BB10 10.3.3.3216):
+
+- `on -C 0` to `on -C 3`, `/dev/thermal/tsens5` and `/dev/shmem` work. The dry run passed at the first try, in 2 s.
+- After a BB10 start, the helper had deleted the old program copies.
+- Run 112: the go was refused two times (`verify initrd ... content mismatch`), BB10 stayed alive, and the third try
+  started Android's kernel and services. CPUs 1-3 were on each time. The chip was at 49-56 °C.
+- Run 112 then reset at about one minute (parts/13-heat/RESETS.md, section 1.4). The launcher's work was complete
+  before that, but one start is not sufficient to exclude an effect.
 
 The numbers below are from the first version.
 

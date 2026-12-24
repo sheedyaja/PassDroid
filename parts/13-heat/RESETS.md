@@ -49,6 +49,34 @@ In `bb10-reset-boot17.txt`, `Boot Reason = 5 system reset` co-occurs with:
 
 Because PM8941 is configured for `HARD_RESET` (`PON_PS_HOLD_RST_CTL` type `7`) rather than `WARM_RESET` (`1`), **both** `PS_HOLD` and `PMIC_WD` power-cycle PM8941 and zero IMEM / `ramoops` (`0x013fc000`, per [`parts/02-boot-glue/DESIGN.md`](../02-boot-glue/DESIGN.md)). That is why `boot48..74/pstore` are all empty and why BB10 sees a corrupted IMEM cookie (`0`) and classifies the reboot as `Boot Reason 5`.
 
+### 1.4 A third code: `0x08100200` (boot 83, run 111, run 112)
+
+BB10 gives two records after these resets: `0x98110000 / 0x02000000` and `0x08100200 / 0x00000000` (Boot Reason 5).
+
+| Byte | Value | Meaning (table 1.2) |
+|---|---|---|
+| Byte 2, `PON_REASON1` | `0x10` | `USB_CHG` only. The `HARD_RESET` bit is **not** set, but it is set in `0x88110200` |
+| Byte 1, `POFF_REASON1` | `0x02` | `PS_HOLD`, the same as the older silent resets. It is not the PMIC watchdog (`0x04`) |
+| Byte 0, `POFF_REASON2` | `0x00` | No low voltage, no PMIC over-temperature, no stage 3 |
+
+A possible explanation is that the PMIC went fully off and the USB cable started it again. This is not proven.
+
+| Start | Reset | What was seen |
+|---|---|---|
+| Boot 83, 2026-12-15 | at about 340 s | Idle, 48-55 °C, radio off |
+| Run 111, 2026-12-23 19:48:50 | after 88,675 s (about 24.6 h) | Battery full, 39.8 °C. The overlay plane setting from the display test was still on |
+| Run 112, 2026-12-24 11:24 | log ends at 54.0 s | After a real battery pull. The log ends at the start of hwcomposer and surfaceflinger |
+
+- In runs 111 and 112 the log has no `mb-end` line, no reboot message, no kernel error and no heat message before the end.
+- The kernel log on the card is written immediately (README.md, boot 82), so its end is the reset time within about 1 s.
+  BB10's clock shows its start 45 s after the last line in run 112, and 37 s after it in run 111.
+- Boot 68 (`0x88010200`, about 50 s) and boot 82 (52 s) also ended at the start of the display services. So this point
+  is seen three times. In boot 68 the next start with the same files was good.
+- Run 112 against the good start of run 111, first 47 s: the kernel's CPU, clock and voltage lines are the same.
+  Different: the battery charged from 46.5 s, and Android repaired its data partition (with success).
+- Run 112 was the first start with the new launcher (parts/08-launcher). One start is not sufficient to exclude it.
+- The cause is not known.
+
 ---
 
 ## 2. Mechanisms in Our Stack
