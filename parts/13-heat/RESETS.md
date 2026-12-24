@@ -89,7 +89,7 @@ A possible explanation is that the PMIC went fully off and the USB cable started
 - BB10 then gave `0x98100000 / 0x00100000` ("TFT watchdog") and `0x08100000 / 0x00200000` ("power loss").
 - Not the cause of a difference: the L2 cache clock is 1728 MHz at the start in runs 110 to 113.
 - Different: `boot_completed` came at 126.7 s; runs 109, 110 and 111 needed 110 to 113 s. The delay is after 53 s.
-- Two bad starts of two with the new launcher. With the old one, the Mac did not find Android after 8 of 21 starts since
+- Two bad starts of two with the new launcher. With the old one, the Mac did not find Android after 8 of 22 starts since
   2026-12-17 (for different reasons). So this can be chance. Next: one start with the old launcher as a control.
 
 ---
