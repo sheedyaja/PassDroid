@@ -161,6 +161,28 @@ for line in 'rm -f $D/request' '[ "$1" = now ] || sleep 60' "  read -r word rest
 	'    echo "$(date +%T) FAILED: Linux did not start" >> $D/status'; do
 	check "upstream line kept: $line" sh -c 'grep -qxF -- "$1" "$2" && grep -qxF -- "$1" "$3"' sh "$line" "$T/up" "$T/ours"
 done
+# 8. old copies of the loader programs go once per start of BB10, and never when the setup starts the helper ("now")
+boot() { mkdir -p "${ST%/*}"; PATH="$B:$PATH" PASSPORT_TEST_ROOT=$R $SH "$here/linux-helper.sh" > "$S/out" 2>&1; rm -f "$S/sleeps"; }
+copies() { ls "$L" "$L/android" | grep -c '^[qzh][0-9][0-9][0-9][0-9][0-9][0-9]'; }
+fill() { for d in "$L" "$L/android"; do touch "$d/q010203" "$d/z010203" "$d/h010203" "$d/q0102030"; done; }
+new_root sweep
+mkdir -p "$R/dev/shmem"
+touch "$L/qload" "$L/hcalc" "$L/P" "$L/android/zImage" "$L/android/run.dtb"
+fill; boot
+check "start of BB10: old copies deleted in both folders" test "$(copies)" = 0
+check "start of BB10: the kit's own files stay" test -e "$L/qload" -a -e "$L/hcalc" -a -e "$L/P" -a -e "$L/android/zImage" -a -e "$L/android/run.dtb"
+fill; boot
+check "a second helper start in the same BB10: copies stay" test "$(copies)" = 8
+rm "$R/dev/shmem/passport-swept"; boot
+check "after a restart of BB10: deleted again" test "$(copies)" = 0
+new_root sweepnow
+mkdir -p "$R/dev/shmem"
+fill; req launch-android
+check "started by the setup (now): copies stay" test "$(copies)" = 8
+new_root noshmem
+fill; boot
+check "no /dev/shmem: the helper still gets ready" grep -q 'helper ready' "$ST"
+
 (cd "$here/../.." && diff -u upstream/Blackberry-10-Linux-Passport/launcher/bb10-scripts/linux-helper.sh \
 	parts/08-launcher/linux-helper.sh | sed 1,2d > "$T/d1"; sed 1,2d parts/08-launcher/linux-helper.patch > "$T/d2")
 check "linux-helper.patch is the current diff" cmp -s "$T/d1" "$T/d2"

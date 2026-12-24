@@ -124,7 +124,8 @@ M2 is untested. Kernel VM = Colima profile `default`, Android VM = `android` (st
 - Wi-Fi: /vendor/etc/wifi/wpa_supplicant.conf was missing, so Android's own supplicant could not start; added on the
   card only, NOT yet in the source tree. wifi.txt is now handover=framework (was headless: two supplicants fought).
 - Launch failures seen: "tight-park workers not ready", "verify kernel: content mismatch" x3, then qload rc=139. After
-  any failed launch, restart BB10 before retrying.
+  any failed launch, restart BB10 before retrying. (2026-12-24: corrected in parts/08-launcher from upstream v0.4.1, tested
+  on the computer only, not yet on the phone.)
 - Open: RSSI reads -127 (invalid).
 
 ## 60 frames a second, launcher, next kernel (2026-12-11, later)

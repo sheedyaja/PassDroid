@@ -108,12 +108,24 @@ Until a rebuilt app exists, Android can be started from a root shell (Term49 aft
 
 ## 3. How the launch differs for Android
 
-`android-go.sh` is PL `linux-go.sh` with every step kept in place and with its comment (test-android-go.sh checks the
-comment lines against PL's file): heat gate (40.0 °C, 30 reads a minute apart), the re-check of `sums.txt` after the
-heat wait, `check_staged`, fresh trusted copies of `qload` and `tzpatch` (and `hcalc`), the dry run with 3 tries on
-"content mismatch", `SETTLE`, bide's pid and counter address, `hcalc` when there is no P, `tzpatch` with 5 tries on rc
-2/3, USB controller stop with the survivor count and second slay, the three busy loops, screen wake through PPS, and
-the go with 3 tries on a verify mismatch. Same `QOPTS`, same argument order, same `FAILED:` marker. BB10 limits kept:
+`android-go.sh` is PL `linux-go.sh` with every step kept in place: heat gate (45.0 °C here, owner's decision of
+2026-12-15; PL has 40.0 °C; 30 reads a minute apart), the re-check of `sums.txt` after the heat wait, `check_staged`,
+fresh trusted copies of `qload` and `tzpatch` (and `hcalc`), the dry run, `SETTLE`, bide's pid and counter address,
+`hcalc` when there is no P, `tzpatch`, USB controller stop with the survivor count and second slay, screen wake through
+PPS, and the go.
+
+Since 2026-12-24 the launch part follows PL v0.4.1 (3f5dde80). It corrects three faults that this phone had too
+(HANDOFF.md, "Launch failures seen"):
+
+| Fault | Cause (PL) | Now |
+|---|---|---|
+| "tight-park workers not ready" | BB10 switches CPUs 1 and 2 off while the chip is hot. The three busy loops that kept them on heat the chip | No busy loops. `cpus_on` waits up to 60 s for CPUs 1-3 with `on -C N`, and the go is repeated, up to 5 tries |
+| "content mismatch" three times | A false mismatch while other programs are busy | Dry run: up to 5 tries, each with a new copy of `qload`. Go: up to 5 tries |
+| `qload` or `tzpatch` exit 139 | BB10 can give a new file the inode of a deleted program and run the old one's pages | The launch deletes no copy. The helper deletes them once per start of BB10 (`sweep_copies`) |
+
+`tzpatch` now also runs right before every go: with an old counter TrustZone refuses the first kick and resets the phone
+minutes later. A line about a refusal that is tried again never holds the word FAIL, because the Mac's launch script
+stops at it. Same `QOPTS`, same argument order, same `FAILED:` marker. BB10 limits kept:
 no `head`, `awk` or `printf` in the code (checked by the test), no `case` inside `$( )`, `read` for "first line".
 
 | Change | Why |

@@ -51,9 +51,22 @@ cat > "$B/cksum" <<'EOF'
 echo "cksum $*" >> "$LOG"
 exec /usr/bin/cksum "$@"
 EOF
+# A stubbed second is 0.02 s, so that the programs started in the background (the wait for the CPUs) get their time.
 cat > "$B/sleep" <<'EOF'
 #!/bin/sh
 echo "sleep $*" >> "$LOG"
+[ "$1" = 1 ] && exec /bin/sleep 0.02
+exit 0
+EOF
+# on -C N PROGRAM: runs PROGRAM unless CPU N is listed in $S/off. $S/off-for: after that many calls all CPUs are on.
+cat > "$B/on" <<'EOF'
+#!/bin/sh
+echo "on $*" >> "$LOG"
+if [ -s "$S/off" ] && grep -qx "$2" "$S/off"; then
+	[ -f "$S/off-for" ] && [ "$(grep -c '^on ' "$LOG")" -gt "$(cat "$S/off-for")" ] || exit 1
+fi
+shift 2
+exec "$@"
 EOF
 chmod 755 "$B"/*
 
@@ -64,28 +77,40 @@ new_root() {
 	S=$R/.state
 	LOG=$S/log
 	mkdir -p "$S" "$R/var/rootdata/linux/android" "$R/proc/boot" "$R/pps/system/BattMgr" "$R/pps/system/buttons" \
-		"$R/pps/services/backlight/display0" "$R/accounts/1000/removable/sdcard" "$R/accounts/1000/shared/misc"
+		"$R/pps/services/backlight/display0" "$R/accounts/1000/removable/sdcard" "$R/accounts/1000/shared/misc" "$R/dev/thermal"
+	echo 512 > "$R/dev/thermal/tsens5"
 	: > "$LOG"
 	L=$R/var/rootdata/linux
 	A=$L/android
 	printf 'pathtrust %%s\n' > /dev/null
 	{ echo '#!/bin/sh'; echo 'echo "pathtrust $*" >> "$LOG"'; } > "$R/proc/boot/pathtrust"
 	# qload stand-in: logs "qload ARGS"; --dry-run exits with $S/dry-rc (default 0), printing $S/dry-out once per
-	# line of it if present; --go prints the go output and returns (a real go does not return on success).
+	# line of it if present; --go prints the go output and returns (a real go does not return on success): call number n
+	# prints line n of $S/go-out, and the usual failure after its last line. $S/dry-good: the check passes from that call on.
 	cat > "$L/qload" <<'EOF'
 #!/bin/sh
 echo "qload $*" >> "$LOG"
 case "$1" in
 --dry-run)
 	if [ -s "$S/dry-out" ]; then head -1 "$S/dry-out"; sed 1d "$S/dry-out" > "$S/dry-out.n"; mv "$S/dry-out.n" "$S/dry-out"; fi
+	[ -f "$S/dry-good" ] && [ "$(grep -c '^qload --dry-run' "$LOG")" -ge "$(cat "$S/dry-good")" ] && exit 0
 	exit $(cat "$S/dry-rc" 2>/dev/null || echo 0) ;;
---go) echo "hand-off reached (test stand-in)"; echo "FAIL: kcall returned rc=2"; exit 2 ;;
+--go)
+	g=$(sed -n "$(grep -c '^qload --go' "$LOG")p" "$S/go-out" 2>/dev/null)
+	[ -n "$g" ] && { echo "$g"; exit 1; }
+	echo "hand-off reached (test stand-in)"; echo "FAIL: kcall returned rc=2"; exit 2 ;;
 esac
 EOF
 	cat > "$L/tzpatch" <<'EOF'
 #!/bin/sh
 echo "tzpatch $*" >> "$LOG"
 cp "$4" "$5"
+# $S/tz-seq: call number n exits with word n (the last one sticks); else $S/tz-rc, else 0
+if [ -s "$S/tz-seq" ]; then
+	n=$(grep -c '^tzpatch' "$LOG"); i=0
+	for r in $(cat "$S/tz-seq"); do i=$((i + 1)); [ $i = $n ] && break; done
+	exit $r
+fi
 exit $(cat "$S/tz-rc" 2>/dev/null || echo 0)
 EOF
 	cat > "$L/hcalc" <<'EOF'
@@ -129,7 +154,7 @@ check "normal: the go ran with the self-reset options and the Android set" \
 check "normal: the dry run ran first with the same arguments" \
 	grep -qx 'qload --dry-run --fail-reset --safe-park --deadman --tight-park zImage initrd.xz run.dtb' "$LOG"
 check "normal: dry run before tzpatch before go" sh -c "
-	a=\$(grep -n '^qload --dry-run' '$LOG' | cut -d: -f1); b=\$(grep -n '^tzpatch' '$LOG' | cut -d: -f1)
+	a=\$(grep -n '^qload --dry-run' '$LOG' | cut -d: -f1); b=\$(grep -n '^tzpatch' '$LOG' | head -1 | cut -d: -f1)
 	c=\$(grep -n '^qload --go' '$LOG' | cut -d: -f1); [ \$a -lt \$b ] && [ \$b -lt \$c ]"
 check "normal: tzpatch got bide's pid, the counter address, the shared P and the Android dtb" \
 	grep -qx "tzpatch 4242 $((0x78100000 + 0x18e74 + 0x100)) $R/var/rootdata/linux/P android.dtb run.dtb" "$LOG"
@@ -189,44 +214,50 @@ check "no sums.txt: loader never ran" noloader
 
 # 3. too warm: 30 waits a minute apart, then FAILED: too warm, no loader
 new_root hot
-temp 4210
+temp 4610
 go
 check "too warm: FAILED: too warm" sh -c "tail -1 '$R/accounts/1000/shared/misc/passport-linux/status' | grep -q 'FAILED: too warm'"
 check "too warm: 30 waits of 60 s" test "$(grep -c '^sleep 60$' "$LOG")" = 30
-check "too warm: temperature shown as 42.1 C" grep -q 'Phone too warm (42.1 C), waiting' "$R/accounts/1000/shared/misc/passport-linux/status"
+check "too warm: temperature shown as 46.1 C" grep -q 'Phone too warm (46.1 C), waiting' "$R/accounts/1000/shared/misc/passport-linux/status"
 check "too warm: loader never ran" noloader
 new_root notemp
 echo '@BattMgr' > "$R/pps/system/BattMgr/status"
 go
 check "temperature unreadable: treated as too warm" sh -c "tail -1 '$R/accounts/1000/shared/misc/passport-linux/status' | grep -q 'FAILED: too warm'"
 check "temperature unreadable: loader never ran" noloader
-# exactly 40.0 C passes
-new_root forty
-temp 4000
+# just below 45.0 C passes without a wait, 45.0 C does not
+new_root under45
+temp 4499
 go
-check "40.0 C: passes the gate" grep -q '^qload --go' "$LOG"
+check "44.99 C: passes the gate, no wait" sh -c "grep -q '^qload --go' '$LOG' && ! grep -q '^sleep 60\$' '$LOG'"
+new_root at45
+temp 4500
+go
+check "45.00 C: too warm, loader never ran" sh -c "grep -q 'FAILED: too warm' '$R/accounts/1000/shared/misc/passport-linux/status' && ! grep -q '^qload' '$LOG'"
 
 # 4. dry-run failure stops it before tzpatch and the go
 new_root dryfail
 echo 1 > "$S/dry-rc"
 go
 check "dry run rc=1: FAILED: loader dry run rc=1" sh -c "tail -1 '$R/accounts/1000/shared/misc/passport-linux/status' | grep -q 'FAILED: loader dry run rc=1'"
-check "dry run rc=1: one try only (no mismatch)" test "$(grep -c '^qload --dry-run' "$LOG")" = 1
+check "dry run rc=1: five tries" test "$(grep -c '^qload --dry-run' "$LOG")" = 5
+check "dry run rc=1: each try ran from a new copy, and no copy was deleted" \
+	test "$(ls "$R/var/rootdata/linux/android" | grep -c '^q[0-9][0-9][0-9][0-9][0-9][0-9]')" = 5
 check "dry run rc=1: no tzpatch" sh -c "! grep -q '^tzpatch' '$LOG'"
 check "dry run rc=1: no go" nogo
 check "dry run rc=1: USB untouched" sh -c "! grep -q '^slay' '$LOG'"
-# a content mismatch is retried 3 times; a mismatch every time fails
-new_root drymis
-echo 1 > "$S/dry-rc"
-printf 'FAIL: verify initrd content mismatch\nFAIL: verify initrd content mismatch\nFAIL: verify initrd content mismatch\n' > "$S/dry-out"
-go
-check "dry run mismatch x3: three tries" test "$(grep -c '^qload --dry-run' "$LOG")" = 3
-check "dry run mismatch x3: FAILED, no go" sh -c "grep -q 'FAILED: loader dry run' '$R/accounts/1000/shared/misc/passport-linux/status' && ! grep -q 'qload --go' '$LOG'"
-# a mismatch that passes on the repeat goes on
+# a content mismatch that passes on the repeat goes on, and so does a loader that BB10 misread (139)
 new_root dryonce
-printf 'FAIL: verify initrd content mismatch\n' > "$S/dry-out"
+echo 1 > "$S/dry-rc"; echo 3 > "$S/dry-good"
+printf 'FAIL: verify initrd: content mismatch at 0x1000\nFAIL: verify kernel: content mismatch at 0x2000\n' > "$S/dry-out"
 go
-check "dry run mismatch once: two tries, then go" sh -c "[ \$(grep -c '^qload --dry-run' '$LOG') = 2 ] && grep -q '^qload --go' '$LOG'"
+check "dry run mismatch twice: three tries, then go" sh -c "[ \$(grep -c '^qload --dry-run' '$LOG') = 3 ] && grep -q '^qload --go' '$LOG'"
+check "dry run mismatch: the reason is in the status, without the word FAIL (the Mac's script stops at it)" \
+	sh -c "grep 'loader check, try 1' '$R/accounts/1000/shared/misc/passport-linux/status' | grep 'content mismatch' | grep -vq FAIL"
+new_root dry139
+echo 139 > "$S/dry-rc"; echo 2 > "$S/dry-good"
+go
+check "dry run 139 once: a second copy, then go" sh -c "[ \$(grep -c '^qload --dry-run' '$LOG') = 2 ] && grep -q '^qload --go' '$LOG'"
 # --dry stops after the dry run
 new_root dryonly
 go --dry
@@ -243,6 +274,51 @@ new_root tz1
 echo 1 > "$S/tz-rc"
 go
 check "tzpatch rc=1: one try, FAILED, no go" sh -c "[ \$(grep -c '^tzpatch' '$LOG') = 1 ] && grep -q 'FAILED: watchdog patch rc=1' '$R/accounts/1000/shared/misc/passport-linux/status' && ! grep -q 'qload --go' '$LOG'"
+
+new_root tz139
+echo '139 0' > "$S/tz-seq"
+go
+check "tzpatch misread (139): a new copy, then go" sh -c "grep -q '^qload --go' '$LOG' && [ \$(ls '$R/var/rootdata/linux/android' | grep -c '^z[0-9][0-9][0-9][0-9][0-9][0-9]') = 2 ]"
+
+# 5b. the go: refusals that leave BB10 as it was are repeated, each time with a new counter; nothing else is
+SEQ() { grep -e '^on -C 1' -e '^tzpatch' -e '^qload --go' "$LOG" | cut -c1-2 | tr '\n' ' '; }	# on, tz, ql
+new_root gorefused
+printf 'FAIL: tight-park workers not ready\nFAIL: verify initrd: content mismatch at 0x1000\n' > "$S/go-out"
+go
+check "go refused twice: wait for the CPUs, new counter and go, three times" \
+	test "$(SEQ)" = "tz on tz ql on tz ql on tz ql "
+check "go refused: a refusal line has no FAIL (the Mac's script stops at it)" \
+	sh -c "grep 'start refused, try 1' '$R/accounts/1000/shared/misc/passport-linux/status' | grep 'workers not ready' | grep -vq FAIL"
+check "go refused, then another failure: that one is reported and not repeated" \
+	sh -c "tail -1 '$R/accounts/1000/shared/misc/passport-linux/status' | grep -q 'FAILED: loader returned: FAIL: kcall returned rc=2'"
+new_root gocpu
+for i in 1 2 3 4 5 6; do echo 'FAIL: tight-park workers not ready'; done > "$S/go-out"
+go
+check "go refused every time: five tries" test "$(grep -c '^qload --go' "$LOG")" = 5
+check "go refused for a CPU every time: the text says too warm" \
+	sh -c "tail -1 '$R/accounts/1000/shared/misc/passport-linux/status' | grep -q 'FAILED: too warm to start Android'"
+new_root goother
+go
+check "another go failure: one go only" test "$(grep -c '^qload --go' "$LOG")" = 1
+check "the chip temperature is logged with the go" grep -q 'Starting Android (about 2 minutes), try 1, chip 512' "$R/accounts/1000/shared/misc/passport-linux/status"
+
+# 5c. the wait for CPUs 1-3
+new_root cpuoff
+printf '1\n2\n' > "$S/off"
+echo 'FAIL: tight-park workers not ready' > "$S/go-out"; echo 3 > "$S/off-for"
+go
+check "CPUs 1 and 2 off: waits 60 s, says so, tries again when they are on" \
+	sh -c "grep -q 'a CPU stayed off for 60 s' '$R/accounts/1000/shared/misc/passport-linux/status' && [ \$(grep -c '^qload --go' '$LOG') = 2 ]"
+check "CPUs off: the user sees the wait" grep -q 'Phone too warm to start Android yet' "$R/accounts/1000/shared/misc/passport-linux/status"
+new_root cpuon
+touch "$R/var/rootdata/linux/android/cpu1.on"
+go
+check "all CPUs on: no such text" sh -c "! grep -q 'too warm' '$R/accounts/1000/shared/misc/passport-linux/status'"
+check "no busy loops (they heat the chip and BB10 switches CPUs off)" sh -c "! grep -q 'lt 1000000' '$here/android-go.sh'"
+check "no copy of a program is deleted by the launch" sh -c "! sed 's/#.*//' '$here/android-go.sh' | grep -E 'rm [^;]*(\\$[HQZ]|\[qz)'"
+Q=$here/../../upstream/Blackberry-10-Linux-Passport/launcher/loader/qload.c
+check "the loader still prints 'workers not ready' and 'content mismatch'" \
+	sh -c "grep -q 'FAIL: tight-park workers not ready' '$Q' && grep -q 'content mismatch' '$Q'"
 
 # 6. the armed recovery: not the Android dtb, or a dtb with boot_budget=0, is refused before the loader
 new_root debiandtb
@@ -314,18 +390,12 @@ mkdir -p "$T/bin2"; cp "$B"/* "$T/bin2/"; mv "$T/bin2-sleep" "$T/bin2/sleep"; ch
 PATH="$T/bin2:$PATH" PASSPORT_TEST_ROOT=$R $SH "$here/android-go.sh" > "$S/out" 2>&1
 check "restaged during the heat wait: FAILED, no loader" sh -c "tail -1 '$R/accounts/1000/shared/misc/passport-linux/status' | grep -q 'FAILED: restaged during heat wait' && ! grep -q '^qload' '$LOG'"
 
-# 10. every safety step of linux-go.sh is still in android-go.sh, with its comment
+# 10. the safety steps that are the same in the upstream base (015cc4b4) are still in android-go.sh, with their comment
 U=$here/../../upstream/Blackberry-10-Linux-Passport/launcher/bb10-scripts/linux-go.sh
 for line in \
 	'# Staged-file check: sums.txt holds the `cksum` lines of the staged files; any change fails the run.' \
-	'# Heat gate: wait while above 40.0 C (4000), up to 30 re-reads a minute apart, then fail.' \
 	'# A restage during a long heat wait cancels this run: the launcher, still waiting, would otherwise boot the' \
-	'# A path can stay exec-EPERM after an abnormal reset even when trusted; a fresh name runs. Same for tzpatch.' \
-	'# The read-back verify fails now and then with "content mismatch" and passes on a repeat: 3 tries.' \
-	"# tzpatch.c header: exit 0 ok, 2 kick in flight and 3 counter moved (retry after 3 s, 5 tries); any other code fails now." \
 	"# BB10's USB device controller keeps DMA-ing into its old buffers after the hand-off, over the kernel: stop it." \
-	'# Three busy loops keep CPUs 1-3 online for the park; wake the screen if BB10 blanked it.' \
-	'# The go re-verifies the blobs uncached and stops BEFORE the hand-off on a mismatch, so a retry is safe; a' \
 	'QOPTS="--fail-reset --safe-park --deadman --tight-park"	# qload options'; do
 	check "upstream line kept: ${line%%:*}" sh -c 'grep -qF -- "$1" "$2" && grep -qF -- "$1" "$3"' sh "$line" "$U" "$here/android-go.sh"
 done

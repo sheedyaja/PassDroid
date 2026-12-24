@@ -1,12 +1,13 @@
 --- upstream/Blackberry-10-Linux-Passport/launcher/bb10-scripts/linux-helper.sh
 +++ parts/08-launcher/linux-helper.sh
-@@ -1,16 +1,22 @@
+@@ -1,16 +1,35 @@
  #!/bin/sh
  # SPDX-License-Identifier: GPL-3.0-or-later
 +# Adapted from Passport Linux launcher/bb10-scripts/linux-helper.sh (upstream commit 015cc4b4), GPL-3.0-or-later,
 +# so that one helper serves Debian and Android. Changes (linux-helper.patch is the exact diff):
 +#   - two more request words, launch-android and install-android, which run android-go.sh; the words launch and
 +#     install, their card marker passport-install and linux-go.sh are handled exactly as upstream;
++#   - sweep_copies, from upstream v0.4.1 (3f5dde80), for both folders;
 +#   - PASSPORT_TEST_ROOT prefixes every absolute path, for the host test only (btool starts this without it).
  # linux-helper.sh (BB10, root): started once at BB10 boot by AutoRoot's btool, which (like root sshd) runs
  # every /var/addons/NAME/init/start.sh in the background at boot (btool strings: "Scanning addons in %s",
@@ -22,10 +23,22 @@
 -D=/accounts/1000/shared/misc/passport-linux
 +R=${PASSPORT_TEST_ROOT:-}
 +D=$R/accounts/1000/shared/misc/passport-linux
++# Old copies of the kit's programs (made by fresh in android-go.sh) are deleted once after each start of BB10, before
++# any program of ours has run: deleting one that has run makes a later copy crash (see fresh). /dev/shmem is empty after
++# a start, so the mark there says it is done.
++SWEPT=$R/dev/shmem/passport-swept
++sweep_copies() {
++  [ -e $SWEPT ] && return 0
++  rm -f $R/var/rootdata/linux/[qzh][0-9][0-9][0-9][0-9][0-9][0-9]* \
++    $R/var/rootdata/linux/android/[qzh][0-9][0-9][0-9][0-9][0-9][0-9]*
++  echo > $SWEPT	# not ":", whose failed redirect would end the helper
++}
++# "now" = started by the setup in a BB10 that has been running: its programs' numbers are in use, so no sweep then
++[ "$1" = now ] || sweep_copies
  mkdir -p $D && chmod 777 $D
  rm -f $D/request
  # Boot settle: a go 13 s after BB10's ssh answered failed to park CPUs 1-3; every good go came >= 49 s after.
-@@ -20,14 +26,24 @@
+@@ -20,14 +39,24 @@
  [ "$1" = now ] || sleep 60
  echo "$(date +%T) helper ready" > $D/status
  # The request folder is mode 777, so the request is untrusted: only its first word is read, matched exactly
@@ -52,7 +65,7 @@
    case "$word" in
    launch)
      rm -f $CARD/passport-install
-@@ -38,12 +54,12 @@
+@@ -38,12 +67,12 @@
        # config (install.sh copies them), download it (about 550 MB over Wi-Fi);
        # passport-fetch.py writes the status lines. Both files are installed from
        # the kit by install.sh, so nothing from the untrusted request is used.
@@ -70,7 +83,7 @@
        else
          echo "$(date +%T) FAILED: no install image on the card: copy passport-root.img.xz to the card first" > $D/status
          continue
-@@ -52,6 +68,34 @@
+@@ -52,6 +81,34 @@
      touch $CARD/passport-install
      if command -v sync > /dev/null 2>&1; then sync; fi
      ;;
@@ -105,7 +118,7 @@
    *)
      echo "$(date +%T) FAILED: ignored an unknown request" > $D/status
      continue
-@@ -59,9 +103,9 @@
+@@ -59,9 +116,9 @@
    esac
    # BB10's sh refuses a script whose path is not trust-marked, and marks last only one boot ("Operation not
    # permitted"): mark it before every run.

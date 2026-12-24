@@ -4,6 +4,7 @@
 # so that one helper serves Debian and Android. Changes (linux-helper.patch is the exact diff):
 #   - two more request words, launch-android and install-android, which run android-go.sh; the words launch and
 #     install, their card marker passport-install and linux-go.sh are handled exactly as upstream;
+#   - sweep_copies, from upstream v0.4.1 (3f5dde80), for both folders;
 #   - PASSPORT_TEST_ROOT prefixes every absolute path, for the host test only (btool starts this without it).
 # linux-helper.sh (BB10, root): started once at BB10 boot by AutoRoot's btool, which (like root sshd) runs
 # every /var/addons/NAME/init/start.sh in the background at boot (btool strings: "Scanning addons in %s",
@@ -17,6 +18,18 @@
 # app's FAILED_MARK): it is what ends the launch splash in the app.
 R=${PASSPORT_TEST_ROOT:-}
 D=$R/accounts/1000/shared/misc/passport-linux
+# Old copies of the kit's programs (made by fresh in android-go.sh) are deleted once after each start of BB10, before
+# any program of ours has run: deleting one that has run makes a later copy crash (see fresh). /dev/shmem is empty after
+# a start, so the mark there says it is done.
+SWEPT=$R/dev/shmem/passport-swept
+sweep_copies() {
+  [ -e $SWEPT ] && return 0
+  rm -f $R/var/rootdata/linux/[qzh][0-9][0-9][0-9][0-9][0-9][0-9]* \
+    $R/var/rootdata/linux/android/[qzh][0-9][0-9][0-9][0-9][0-9][0-9]*
+  echo > $SWEPT	# not ":", whose failed redirect would end the helper
+}
+# "now" = started by the setup in a BB10 that has been running: its programs' numbers are in use, so no sweep then
+[ "$1" = now ] || sweep_copies
 mkdir -p $D && chmod 777 $D
 rm -f $D/request
 # Boot settle: a go 13 s after BB10's ssh answered failed to park CPUs 1-3; every good go came >= 49 s after.

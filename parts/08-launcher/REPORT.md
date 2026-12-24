@@ -28,6 +28,18 @@ The earlier agent left only `BRIEF.md` in this folder. There was nothing else to
 - `removal.md`.
 - `REPORT.md`: this file.
 
+## Update 2026-12-24: launch corrections from upstream v0.4.1
+
+The launch now waits for CPUs 1-3 without making load, repeats a refused start, patches the watchdog counter right
+before every go, and never deletes a program copy (the helper does that once per start of BB10). The heat gate is
+45.0 °C, as on the phone since 2026-12-15. Reasons and causes: DESIGN.md section 3.
+
+Host tests only: `test-android-go.sh` 89/89, `test-helper.sh` 47/47, `test-android-install.sh` 42/42 (each under sh and
+dash), `test-mk-android-kit.sh` 37/37. The new checks fail on the old scripts (16 and 2). Not yet on the phone. Not
+checked there: `on -C N`, `/dev/thermal/tsens5` and `/dev/shmem` under this BB10 release.
+
+The numbers below are from the first version.
+
 ## What was run
 All of this ran on this Mac. Nothing contacted a phone or opened a device. `sh test.sh` printed `ALL PASSED` in about 30 s:
 - `sh -n` and `dash -n` on the four scripts: pass.
