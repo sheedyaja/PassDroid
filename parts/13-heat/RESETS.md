@@ -93,7 +93,7 @@ A possible explanation is that the PMIC went fully off and the USB cable started
   2026-12-17 (for different reasons). So this can be chance.
 - Control start, run 114 (same day, old launcher, same kernel, dtb, initrd and card): `boot_completed` at 117.7 s, sound
   drivers loaded at 128 s, ADSP up. A watch of 20 minutes (to 1,332 s) was clean: 42 of 42 answers over Wi-Fi, no reset,
-  no `rxctl` timeout and no card error. The old launcher stays on the phone. One good start is not proof against the new
+  no `rxctl` timeout and no card error. It then ran to 14,486 s (4 h) and ended by a normal `adb reboot`. The old launcher stays on the phone. One good start is not proof against the new
   one: 2 bad of 2 with it, against 8 of 22 (not found) before.
 - To record the kernel log when the card stops, keep `adb shell dmesg -w` open over Wi-Fi from the start. The Mac's adb can say
   "No route to host" while the port is open; restart the adb server then.

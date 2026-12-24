@@ -22,7 +22,7 @@ A PassDroid test build is a development build. It is not safe for daily use with
 - The BB10 root helper (from Passport Linux) reads launch requests from a folder that any BB10 app can write.
 - Logs on the card can contain network names and app names. Read a log before you share it.
 
-## Status (2026-12-15)
+## Status (2026-12-24)
 
 All results are from one phone (SQW100-1, BB10 10.3.3). Other phones can behave differently.
 
@@ -31,17 +31,29 @@ All results are from one phone (SQW100-1, BB10 10.3.3). Other phones can behave 
 | Boot from BB10 to the Android launcher | Works | Started from a BB10 app; returns to BB10 at the end |
 | CPU and GPU | Works | 4 cores; Adreno 330 through Mesa freedreno; 60 fps user interface |
 | Touch screen, keyboard, keyboard touchpad | Works | On-screen key bar and volume control for dead hardware keys |
-| Wi-Fi and adb over Wi-Fi | Works | |
+| Wi-Fi and adb over Wi-Fi | Works | The chip stop (`rxctl` timeout) did not come back since the host-wake interrupt fix: 0 timeouts in a run of more than 21 hours |
 | Google apps, Play Store, YouTube | Works | |
 | Speaker | Works | Software boost with a limiter in the audio HAL |
 | Mobile data (LTE) | Works | Own RIL over QMI and a BAM-DMUX driver; LTE icon, DNS and HTTP tested. Tested on one carrier only |
 | Rear camera (Sony IMX135) | Partly | Preview and photo through libcamera (software ISP). No autofocus |
 | Microphone | Partly | Handset microphone records; a workaround is needed for empty captures |
-| Stability | Partly | 8 hours with no crash. Rare silent resets back to BB10 |
+| Stability | Partly | Longest run: 24.6 hours, then a sudden reset. Some starts also stop in the first minutes |
+| Battery temperature | Works | The gauge now reads the real battery sensor. The old value was up to 7 °C too low |
 | Heat and battery | Partly | **Main open problem.** See "Contributing" |
 | Calls, SMS, VoLTE | Not yet | `parts/12-volte` |
 | Earpiece, headset, autofocus, sensors, front camera, flash | Not yet | |
 | Bluetooth audio, GPS, USB in Android | Not yet | |
+
+### News since 2026-12-15
+
+- **Wi-Fi:** the host-wake interrupt is now "level high" (`parts/07-connectivity-power/wifi-irq`).
+- **Battery:** the gauge shows the real temperature (`parts/13-heat/battery-temp`). Charging stops when the battery is hot.
+- **CPU limits:** the CPU slows down in small steps, and also when the battery is warm. 480p video stays smooth.
+- **Launcher:** corrections from Passport Linux v0.4.1 are in `parts/08-launcher`. The first two starts with them stopped
+  early (54 s and 139 s), and a start with the old script was good for 4 hours. The cause is not known, so the old script is
+  in use on the test phone for now (`parts/13-heat/RESETS.md`).
+- **Test kernel bv6:** built, test on the phone in progress (`parts/13-heat/bv6`). It should correct a measured fault: in some starts, one CPU
+  stays out of its power-saving state. It can also limit the number of display planes, for a test of cooler video.
 
 ## Contributing
 
@@ -49,7 +61,7 @@ Anyone is welcome to contribute. These are the open areas:
 
 1. **Whole-SoC sleep on MSM8974 (biggest problem).** Under mainline Linux the SoC never enters its low-power
    state (RPM stats: vmin 0, xo shutdown 0). Android idles at about 500 mA with the screen on, and the chip
-   reads 69-75 °C while the battery reads 35 °C. s2idle works but saves only about 15 mA. What is missing: L2
+   reads 69-75 °C. s2idle works but saves only about 15 mA. What is missing: L2
    power collapse, the RPM sleep handshake (sleep-set votes), MPM wake-up interrupts and the clock source in
    sleep. If you know the downstream `msm-3.4`/`msm-3.10` sleep code or mainline msm8974 power work, please read
    `parts/13-heat/README.md`.
@@ -81,11 +93,12 @@ of these. Notes for each item are in the part folder named in brackets.
   s2idle, so a sleep longer than the deadman time (180 s) resets the phone to BB10. (`parts/13-heat/RESETS.md`)
 - **Heat after boot.** The first minutes after each boot (Google Play services, app updates) push the CPU to
   80 °C, and the cores drop to 600 MHz for about one minute. The cooling map jumps straight to its last state.
-- **Heat transfer.** The SoC reads 69-75 °C while the battery reads 35 °C. On an old phone the thermal paste
-  may be dry.
+- **Video heat.** The battery gets warm in long videos (46-49 °C was measured). The GPU composes every frame because the display planes
+  are not in use yet. Keep videos short. (`parts/13-heat/DISPLAY-LAYERS.md`)
 - **GPU always powered.** GPU runtime suspend caused lockups and resets, so the GPU stays on (it costs about
   20 mA). (`parts/13-heat/gpu-pm`)
-- **Rare silent resets back to BB10** (PMIC reason `0x88110200`, a PS_HOLD drop). One reset of the same kind
+- **Silent resets back to BB10** (PMIC reasons `0x88110200` and `0x08100200`, a PS_HOLD drop), after 54 seconds in one start
+  and after 24.6 hours in another. One reset of the same kind
   also happened in BB10 alone, with no Android launch. The cause is not known; no kernel log survives the
   reset. (`parts/13-heat/RESETS.md`)
 - **The RIL can restart the phone.** A "SIM is added" event makes the RIL request a reboot, which returns the
@@ -199,7 +212,7 @@ The work is split into parts. Each part has its own folder in `parts/`.
 | `parts/13-camera` | Rear camera: CAMSS kernel port, sensor driver, libcamera HAL |
 | `parts/14-next-boot` | Test plan and files for the next test boot |
 | `parts/15-sensors` | Sensor wiring notes |
-| `parts/13-heat` | Heat, idle power and sleep research, GPU power patches |
+| `parts/13-heat` | Heat, battery temperature, idle power, sleep and reset research, GPU and test kernel patches |
 | `parts/16-heat` | CPU voltage work |
 
 Other files:
