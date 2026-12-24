@@ -125,7 +125,8 @@ M2 is untested. Kernel VM = Colima profile `default`, Android VM = `android` (st
   card only, NOT yet in the source tree. wifi.txt is now handover=framework (was headless: two supplicants fought).
 - Launch failures seen: "tight-park workers not ready", "verify kernel: content mismatch" x3, then qload rc=139. After
   any failed launch, restart BB10 before retrying. (2026-12-24: corrected in parts/08-launcher from upstream v0.4.1.
-  On the phone, in run 112, two refusals were repeated and the third try started Android.)
+  On the phone, in runs 112 and 113, two refusals were repeated and the third try started Android, but both
+  starts then stopped early. The old launch script is back on the phone: parts/13-heat/RESETS.md, section 1.5.)
 - Open: RSSI reads -127 (invalid).
 
 ## 60 frames a second, launcher, next kernel (2026-12-11, later)

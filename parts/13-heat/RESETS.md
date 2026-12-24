@@ -90,7 +90,13 @@ A possible explanation is that the PMIC went fully off and the USB cable started
 - Not the cause of a difference: the L2 cache clock is 1728 MHz at the start in runs 110 to 113.
 - Different: `boot_completed` came at 126.7 s; runs 109, 110 and 111 needed 110 to 113 s. The delay is after 53 s.
 - Two bad starts of two with the new launcher. With the old one, the Mac did not find Android after 8 of 22 starts since
-  2026-12-17 (for different reasons). So this can be chance. Next: one start with the old launcher as a control.
+  2026-12-17 (for different reasons). So this can be chance.
+- Control start, run 114 (same day, old launcher, same kernel, dtb, initrd and card): `boot_completed` at 117.7 s, sound
+  drivers loaded at 128 s, ADSP up. A watch of 20 minutes (to 1,332 s) was clean: 42 of 42 answers over Wi-Fi, no reset,
+  no `rxctl` timeout and no card error. The old launcher stays on the phone. One good start is not proof against the new
+  one: 2 bad of 2 with it, against 8 of 22 (not found) before.
+- To record the kernel log when the card stops, keep `adb shell dmesg -w` open over Wi-Fi from the start. The Mac's adb can say
+  "No route to host" while the port is open; restart the adb server then.
 
 ---
 

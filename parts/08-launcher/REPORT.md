@@ -45,6 +45,8 @@ On the phone (BB10 10.3.3.3216):
   started Android's kernel and services. CPUs 1-3 were on each time. The chip was at 49-56 °C.
 - Run 112 then reset at 54 s, and run 113 (also two refusals, then started) stopped at 139 s. The launcher's work was
   complete before that, but an effect is not excluded (parts/13-heat/RESETS.md, sections 1.4 and 1.5).
+- Run 114, a control start with the old launch script (15 December), was good. So the old script is back on the phone
+  since 2026-12-24, and the new one is kept there as `android-go.sh.v041`. The new helper stays in use.
 
 The numbers below are from the first version.
 
