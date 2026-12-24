@@ -74,8 +74,23 @@ A possible explanation is that the PMIC went fully off and the USB cable started
   is seen three times. In boot 68 the next start with the same files was good.
 - Run 112 against the good start of run 111, first 47 s: the kernel's CPU, clock and voltage lines are the same.
   Different: the battery charged from 46.5 s, and Android repaired its data partition (with success).
-- Run 112 was the first start with the new launcher (parts/08-launcher). One start is not sufficient to exclude it.
+- Run 112 was the first start with the new launcher (parts/08-launcher). See run 113.
 - The cause is not known.
+
+### 1.5 Run 113 (2026-12-24): stopped at 138.8 s with no reset
+
+- Second start with the new launcher, after a real battery pull (two refusals, `verify kernel ... content mismatch`; the
+  third try started Android). Wi-Fi at 73 s, `boot_completed` at 126.7 s, rear camera up at 134.9 s.
+- The card log stops at 138.82 s, at `insmod q6routing.ko` (sound start). Good starts go on from there in 0.2 s. The log has
+  no error before the stop.
+- About 30 minutes later the screen was black, with no touch, no keyboard and no Wi-Fi. BB10 did not come back by
+  itself, so the PMIC pets probably continued: a part of the kernel was still alive. A stop of the memory card, which
+  holds Android and the log, would look like this. This is not proven.
+- BB10 then gave `0x98100000 / 0x00100000` ("TFT watchdog") and `0x08100000 / 0x00200000` ("power loss").
+- Not the cause of a difference: the L2 cache clock is 1728 MHz at the start in runs 110 to 113.
+- Different: `boot_completed` came at 126.7 s; runs 109, 110 and 111 needed 110 to 113 s. The delay is after 53 s.
+- Two bad starts of two with the new launcher. With the old one, the Mac did not find Android after 8 of 21 starts since
+  2026-12-17 (for different reasons). So this can be chance. Next: one start with the old launcher as a control.
 
 ---
 

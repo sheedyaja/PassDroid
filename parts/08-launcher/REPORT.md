@@ -43,8 +43,8 @@ On the phone (BB10 10.3.3.3216):
 - After a BB10 start, the helper had deleted the old program copies.
 - Run 112: the go was refused two times (`verify initrd ... content mismatch`), BB10 stayed alive, and the third try
   started Android's kernel and services. CPUs 1-3 were on each time. The chip was at 49-56 °C.
-- Run 112 then reset at about one minute (parts/13-heat/RESETS.md, section 1.4). The launcher's work was complete
-  before that, but one start is not sufficient to exclude an effect.
+- Run 112 then reset at 54 s, and run 113 (also two refusals, then started) stopped at 139 s. The launcher's work was
+  complete before that, but an effect is not excluded (parts/13-heat/RESETS.md, sections 1.4 and 1.5).
 
 The numbers below are from the first version.
 
