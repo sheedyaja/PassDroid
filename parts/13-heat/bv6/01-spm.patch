@@ -1,0 +1,88 @@
+diff --git a/drivers/soc/qcom/spm.c b/drivers/soc/qcom/spm.c
+index 6135bca8c..f47434038 100644
+--- a/drivers/soc/qcom/spm.c
++++ b/drivers/soc/qcom/spm.c
+@@ -539,11 +539,43 @@ MODULE_DEVICE_TABLE(of, spm_match_table);
+ 
+ void __iomem *qcom_spm_l2_base;
+ 
++/* Runs on the CPU the SAW belongs to, see spm_dev_probe() */
++static void spm_init_regs(void *data)
++{
++	struct spm_driver_data *drv = data;
++	void __iomem *addr;
++
++	/* Write the SPM sequences first.. */
++	addr = drv->reg_base + drv->reg_data->reg_offset[SPM_REG_SEQ_ENTRY];
++	__iowrite32_copy(addr, drv->reg_data->seq,
++			ARRAY_SIZE(drv->reg_data->seq) / 4);
++
++	/*
++	 * ..and then the control registers.
++	 * On some SoC if the control registers are written first and if the
++	 * CPU was held in reset, the reset signal could trigger the SPM state
++	 * machine, before the sequences are completely written.
++	 */
++	spm_register_write(drv, SPM_REG_AVS_CTL, drv->reg_data->avs_ctl);
++	spm_register_write(drv, SPM_REG_AVS_LIMIT, drv->reg_data->avs_limit);
++	spm_register_write(drv, SPM_REG_CFG, drv->reg_data->spm_cfg);
++	spm_register_write(drv, SPM_REG_DLY, drv->reg_data->spm_dly);
++	spm_register_write(drv, SPM_REG_PMIC_DLY, drv->reg_data->pmic_dly);
++	spm_register_write(drv, SPM_REG_PMIC_DATA_0,
++				drv->reg_data->pmic_data[0]);
++	spm_register_write(drv, SPM_REG_PMIC_DATA_1,
++				drv->reg_data->pmic_data[1]);
++
++	/* Set up Standby as the default low power mode */
++	if (drv->reg_data->reg_offset[SPM_REG_SPM_CTL])
++		spm_set_low_power_mode(drv, PM_SLEEP_MODE_STBY);
++}
++
+ static int spm_dev_probe(struct platform_device *pdev)
+ {
+ 	const struct of_device_id *match_id;
+ 	struct spm_driver_data *drv;
+-	void __iomem *addr;
++	int cpu;
+ 
+ 	drv = devm_kzalloc(&pdev->dev, sizeof(*drv), GFP_KERNEL);
+ 	if (!drv)
+@@ -581,30 +613,16 @@ static int spm_dev_probe(struct platform_device *pdev)
+ 		return 0;
+ 	}
+ 
+-	/* Write the SPM sequences first.. */
+-	addr = drv->reg_base + drv->reg_data->reg_offset[SPM_REG_SEQ_ENTRY];
+-	__iowrite32_copy(addr, drv->reg_data->seq,
+-			ARRAY_SIZE(drv->reg_data->seq) / 4);
+-
+ 	/*
+-	 * ..and then the control registers.
+-	 * On some SoC if the control registers are written first and if the
+-	 * CPU was held in reset, the reset signal could trigger the SPM state
+-	 * machine, before the sequences are completely written.
++	 * A CPU's SAW drops register writes, without an error, while that CPU
++	 * sits in WFI. Written from another CPU, the sequence is lost for every
++	 * CPU that happens to be idle: it keeps the boot loader's sequence, never
++	 * powers down in cpuidle and does not come back from a real power-down.
++	 * Let each CPU set up its own SAW.
+ 	 */
+-	spm_register_write(drv, SPM_REG_AVS_CTL, drv->reg_data->avs_ctl);
+-	spm_register_write(drv, SPM_REG_AVS_LIMIT, drv->reg_data->avs_limit);
+-	spm_register_write(drv, SPM_REG_CFG, drv->reg_data->spm_cfg);
+-	spm_register_write(drv, SPM_REG_DLY, drv->reg_data->spm_dly);
+-	spm_register_write(drv, SPM_REG_PMIC_DLY, drv->reg_data->pmic_dly);
+-	spm_register_write(drv, SPM_REG_PMIC_DATA_0,
+-				drv->reg_data->pmic_data[0]);
+-	spm_register_write(drv, SPM_REG_PMIC_DATA_1,
+-				drv->reg_data->pmic_data[1]);
+-
+-	/* Set up Standby as the default low power mode */
+-	if (drv->reg_data->reg_offset[SPM_REG_SPM_CTL])
+-		spm_set_low_power_mode(drv, PM_SLEEP_MODE_STBY);
++	cpu = spm_get_cpu(&pdev->dev);
++	if (cpu < 0 || smp_call_function_single(cpu, spm_init_regs, drv, true))
++		spm_init_regs(drv);
+ 
+ 	if (IS_ENABLED(CONFIG_REGULATOR))
+ 		return spm_register_regulator(&pdev->dev, drv);

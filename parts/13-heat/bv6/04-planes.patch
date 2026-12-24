@@ -1,0 +1,27 @@
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+@@ -388,6 +388,13 @@
+ 	return ret;
+ }
+ 
++/*
++ * Most planes to register, 0 = one for each hardware pipe. msm8974 has more pipes than mixer stages, and a
++ * compositor that plans for every plane then gets each layer set refused by mdp5_crtc_atomic_check().
++ */
++static unsigned int mdp5_max_planes;
++module_param_named(max_planes, mdp5_max_planes, uint, 0444);
++
+ static int modeset_init(struct mdp5_kms *mdp5_kms)
+ {
+ 	struct drm_device *dev = mdp5_kms->dev;
+@@ -428,6 +435,10 @@
+ 		struct mdp5_hw_pipe *hwpipe = mdp5_kms->hwpipes[i];
+ 		struct drm_plane *plane;
+ 		enum drm_plane_type type;
++
++		/* every CRTC needs its primary plane */
++		if (mdp5_max_planes && i >= num_crtcs && i >= mdp5_max_planes)
++			break;
+ 
+ 		if (i < num_crtcs)
+ 			type = DRM_PLANE_TYPE_PRIMARY;

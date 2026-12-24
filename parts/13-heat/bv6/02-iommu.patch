@@ -1,0 +1,13 @@
+diff --git a/drivers/iommu/arm/arm-smmu/qcom_iommu.c b/drivers/iommu/arm/arm-smmu/qcom_iommu.c
+index d75c46167..9769ea4a5 100644
+--- a/drivers/iommu/arm/arm-smmu/qcom_iommu.c
++++ b/drivers/iommu/arm/arm-smmu/qcom_iommu.c
+@@ -579,6 +579,8 @@ static int qcom_iommu_identity_attach(struct iommu_domain *identity_domain,
+ 
+ 		/* Disable the context bank: */
+ 		iommu_writel(ctx, ARM_SMMU_CB_SCTLR, 0);
++		/* The page table may be freed from now on, so a resume must not turn the bank on again */
++		ctx->cb_saved = false;
+ 
+ 		ctx->domain = NULL;
+ 	}

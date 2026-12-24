@@ -30,7 +30,7 @@ Test with the property at 1 (composer and framework restarted one time): the ker
 There is no valid video measurement with the layers on: the first run met a framework restart, the second one had the
 home screen in front.
 
-Next idea, not built: a kernel parameter that registers only 3 planes (default: no change). Then the composer must give
+Built on 2026-12-24, not yet tested (bv6/README.md): a kernel parameter that registers only 3 planes (default: no change). Then the composer must give
 the surplus layers to the GPU, and the video can keep its own plane.
 
 ## Test method trap
