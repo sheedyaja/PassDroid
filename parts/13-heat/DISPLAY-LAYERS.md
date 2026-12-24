@@ -30,11 +30,13 @@ Test with the property at 1 (composer and framework restarted one time): the ker
 There is no valid video measurement with the layers on: the first run met a framework restart, the second one had the
 home screen in front.
 
-Built on 2026-12-24, not yet tested (bv6/README.md): a kernel parameter that registers only 3 planes (default: no change). Then the composer must give
+Built on 2026-12-24, first run without a valid video result (bv6/README.md): a kernel parameter that registers only 3 planes (default: no change). Then the composer must give
 the surplus layers to the GPU, and the video can keep its own plane.
 
 ## Test method trap
 
 After `stop` and `start`, lmkd stayed in an `epoll_wait failed (errno=22)` loop at 99 % CPU. system_server blocked in
-`LmkdConnection.write`, and its watchdog restarted it after some minutes. Run `setprop ctl.restart lmkd` one time after
-each framework restart.
+`LmkdConnection.write`, and its watchdog restarted it after some minutes. `setprop ctl.restart lmkd` one time after
+each framework restart was the plan, but in run 115 it came 4 s after `start`, before system_server was up, and lmkd used 98 %
+of a core again. So do not restart the framework for this test. Set the property before Android starts, and let the test
+script stop by itself when the battery is at 47 C.
